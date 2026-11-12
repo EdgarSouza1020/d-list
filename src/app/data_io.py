@@ -4,11 +4,11 @@ import pandas as pd
 
 
 def load_data(path: Path) -> pd.DataFrame:
-    """Le uma planilha Excel e devolve um DataFrame."""
-    return pd.read_excel(path)
+    """ Faz a leitura das bases de dados """
+    return pd.read_parquet(path)
 
 
 def save_data(df: pd.DataFrame, path: Path) -> None:
-    """Salva um DataFrame em Excel, criando a pasta de destino se precisar."""
+    """ Salva a base de dados """
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_excel(path, index=False)
