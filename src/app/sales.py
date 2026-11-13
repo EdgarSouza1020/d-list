@@ -18,6 +18,12 @@ PREFIXOS_PESAVEIS = ("2", "9000")
 # dígitos ou menos são internos (balança, padaria, hortifrúti) e nunca aparecem no mercado.
 MIN_BARCODE_LEN = 8
 
+# Departamentos analisados mesmo com código interno ou venda fracionada (decisão do negócio),
+# exceto o vale gás, que é serviço e não produto. E códigos de barras avaliados caso a caso.
+DEPARTAMENTOS_MANTIDOS = ("mercearia doce", "bazar")
+PRODUTO_IGNORADO = "vale gas"
+BARRAS_MANTIDAS = frozenset({"4918455"})
+
 # Nome padronizado (ja sem acento e sem simbolos) -> nome final usado no projeto
 RENAME = {
     "sub_grupo": "subgrupo",
@@ -69,11 +75,26 @@ def weighable_products(sales: pd.DataFrame) -> set[str]:
     return set(sales.loc[fracionado | interno, "cod_produto"])
 
 
+def _sem_acento(texto: pd.Series) -> pd.Series:
+    return (
+        texto.astype(str).str.normalize("NFKD").str.encode("ascii", "ignore").str.decode("ascii")
+        .str.lower().str.strip()
+    )
+
+
+def forced_keep(sales: pd.DataFrame) -> pd.Series:
+    """Linhas que ficam na análise por decisão do negócio, mesmo sem código de barras real."""
+    departamento = _sem_acento(sales["departamento"]).isin(DEPARTAMENTOS_MANTIDOS)
+    vale = _sem_acento(sales["produto"]).str.contains(PRODUTO_IGNORADO, regex=False)
+    return (departamento & ~vale) | sales["cod_barras"].isin(BARRAS_MANTIDAS)
+
+
 def filter_eligible(sales: pd.DataFrame) -> pd.DataFrame:
-    """Mantém só os SKUs com código de barras real (8 dígitos ou mais) e que não são pesáveis."""
+    """Mantém os SKUs com código de barras real (8 dígitos ou mais) e que não são pesáveis,
+    mais as exceções do negócio (ver `forced_keep`)."""
     tem_codigo = sales["cod_barras"].str.len() >= MIN_BARCODE_LEN
     pesavel = sales["cod_produto"].isin(weighable_products(sales))
-    return sales[tem_codigo & ~pesavel].reset_index(drop=True)
+    return sales[(tem_codigo & ~pesavel) | forced_keep(sales)].reset_index(drop=True)
 
 
 def keep_closed_months(sales: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
@@ -87,6 +108,7 @@ def excluded_products(sales: pd.DataFrame) -> pd.DataFrame:
     fora. Os de maior venda aparecem primeiro."""
     pesaveis_fracionado = (sales["qtde"] - sales["qtde"].round()).abs() > 1e-6
     pesaveis_codigo = sales["cod_barras"].str.startswith(PREFIXOS_PESAVEIS)
+    mantido = forced_keep(sales)
     motivos = pd.DataFrame(
         {
             "cod_produto": sales["cod_produto"],
@@ -94,7 +116,9 @@ def excluded_products(sales: pd.DataFrame) -> pd.DataFrame:
             "pesável: venda fracionada": pesaveis_fracionado,
             "pesável: código de balança": pesaveis_codigo,
         }
-    ).groupby("cod_produto").any()
+    )
+    motivos.loc[mantido, motivos.columns[1:]] = False
+    motivos = motivos.groupby("cod_produto").any()
 
     por_produto = sales.sort_values("mes_ref").groupby("cod_produto").agg(
         cod_barras=("cod_barras", "last"),

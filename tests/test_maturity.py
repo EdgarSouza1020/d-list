@@ -134,6 +134,8 @@ def test_filter_eligible_mantem_codigos_de_8_a_13_digitos_e_remove_pesaveis():
                 "70847022015",  # UPC (Monster)
             ],
             "qtde": [3.0, 5.0, 2.5, 4.0, 1.0, 7.0, 6.0],
+            "departamento": "Bebidas",
+            "produto": "Item",
         }
     )
 
@@ -142,12 +144,30 @@ def test_filter_eligible_mantem_codigos_de_8_a_13_digitos_e_remove_pesaveis():
     assert list(resultado["cod_produto"]) == ["ok", "ean8", "upc"]
 
 
+def test_filter_eligible_mantem_mercearia_doce_bazar_e_barras_liberado_menos_vale_gas():
+    vendas = pd.DataFrame(
+        {
+            "cod_produto": ["doce", "bazar", "gas", "liberado", "outro"],
+            "cod_barras": ["123", "456", "789", "4918455", "321"],
+            "qtde": [1.0, 1.0, 1.0, 1.0, 1.0],
+            "departamento": ["Mercearia Doce", "Bazar", "Bazar", "Perfumaria", "Perfumaria"],
+            "produto": ["Bala", "Pilha", "Retirada Vale Gás Cozinha 13kg", "Loção", "Loção"],
+        }
+    )
+
+    resultado = filter_eligible(vendas)
+
+    assert list(resultado["cod_produto"]) == ["doce", "bazar", "liberado"]
+
+
 def test_filter_eligible_remove_o_produto_inteiro_se_algum_mes_for_fracionado():
     vendas = pd.DataFrame(
         {
             "cod_produto": ["x", "x"],
             "cod_barras": ["7891000100103", "7891000100103"],
             "qtde": [3.0, 2.5],
+            "departamento": "Bebidas",
+            "produto": "Item",
         }
     )
 

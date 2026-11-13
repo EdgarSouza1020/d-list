@@ -25,7 +25,7 @@ def _metricas(vendas, margens, cash=None, unidades=None, subgrupo="s", bandeira=
 def _subgrupo_de_8():
     return _metricas(
         vendas=[100, 90, 80, 70, 60, 50, 40, 30],
-        margens=[0.40, 0.10, 0.35, 0.05, 0.30, 0.15, 0.25, 0.20],
+        margens=[0.40, 0.10, 0.35, 0.05, 0.30, 0.15, 0.25, 0.06],
         cash=[50, 40, 45, 35, 30, 38, 25, 5],
         unidades=[10, 9, 8, 7, 6, 5, 4, 1],
     )
@@ -39,7 +39,7 @@ def test_quadrantes_pela_mediana_do_subgrupo():
     ]
 
 
-def test_prioridade_alta_so_para_quem_esta_no_pior_quartil_de_margem_cash_e_unidades():
+def test_prioridade_alta_so_para_quem_esta_no_pior_quartil_de_margem_pct_e_unidades():
     r = classify_items(_subgrupo_de_8())
 
     assert r.loc[7, "prioridade"] == "alta"

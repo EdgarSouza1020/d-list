@@ -55,7 +55,8 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     - Camada 1: quadrante pelo cruzamento de Venda R$ e Margem % (acima ou abaixo da mediana
       do subgrupo).
     - Camada 2: entre os D-LIST, prioridade "alta" para quem está no pior quartil (ou pior
-      terço, em subgrupo pequeno) de Margem Cash e de Unidades ao mesmo tempo.
+      terço, em subgrupo pequeno) de Unidades e de Margem % ao mesmo tempo (giro baixo e
+      margem baixa não se compensam). Margem cash não entra: ela já cai junto com o giro.
     - SKU em maturação não é avaliado nem entra na comparação.
     - Subgrupo com menos de 3 SKUs avaliáveis não tem comparação: vira `sem_comparaveis`.
     - O limite por subgrupo (25%, e sempre ficam 3) decide quantos viram sugestão.
@@ -84,10 +85,10 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
 
     pequeno = df["skus_no_subgrupo"] < MIN_PEERS_QUARTIL
     fracao = np.where(pequeno, PIOR_FRACAO_PEQUENO, PIOR_FRACAO_QUARTIL)
-    pior_cash = df["pct_margem_cash"] <= fracao
+    pior_margem = df["pct_margem_pct"] <= fracao
     pior_unidades = df["pct_unidades"] <= fracao
     df["prioridade"] = np.where(
-        df["quadrante"] != D_LIST, "", np.where(pior_cash & pior_unidades, "alta", "normal")
+        df["quadrante"] != D_LIST, "", np.where(pior_margem & pior_unidades, "alta", "normal")
     )
 
     df["sugerido_dlist"] = _apply_limit(df)

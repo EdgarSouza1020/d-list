@@ -15,3 +15,10 @@ LOJAS_GRUPO = (
     "018", "019", "020", "021", "101", "102", "103", "104", "201", "202",
     "301", "401", "402", "403", "405", "406", "407", "410", "411",
 )
+
+# Resultado do cálculo (lido pelo app) e decisões dos gestores
+RESULT_PATH = OUTPUT_DIR / "classificacao.parquet"
+DECISIONS_DB = PROJECT_ROOT / "data" / "decisoes.db"
+SERIES_PATH = OUTPUT_DIR / "serie_mensal.parquet"
+MARKET_PATH = OUTPUT_DIR / "mercado.parquet"
+ASSETS_DIR = PROJECT_ROOT / "assets"
