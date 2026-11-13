@@ -16,6 +16,11 @@ testpaths = ["tests"]
 [tool.pylint.main]
 ignore-paths = ["^\\.venv/.*", "^venv/.*"]
 
+[tool.pylint.design]
+max-args = 8
+max-positional-arguments = 8
+max-locals = 20
+
 [tool.pylint.format]
 max-line-length = 100
 

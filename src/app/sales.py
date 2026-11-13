@@ -1,0 +1,111 @@
+"""Padronizacao da base mensal de vendas (uma linha por mes, bandeira e SKU)."""
+
+import re
+import unicodedata
+
+import pandas as pd
+
+MESES = {
+    "jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+    "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12,
+}
+
+# Códigos de barras que não são EAN de produto: 2 = peso/preço variável (GS1), 9000 = balança
+PREFIXOS_PESAVEIS = ("2", "9000")
+
+# Código de barras real tem 8 dígitos ou mais (EAN-8, UPC, EAN-13). O Excel guarda o código
+# como número e perde o zero à esquerda, então 8 a 13 dígitos cobre todos. Os códigos com 7
+# dígitos ou menos são internos (balança, padaria, hortifrúti) e nunca aparecem no mercado.
+MIN_BARCODE_LEN = 8
+
+# Nome padronizado (ja sem acento e sem simbolos) -> nome final usado no projeto
+RENAME = {
+    "sub_grupo": "subgrupo",
+    "qtde_venda": "qtde",
+    "venda_r": "venda",
+    "margem_r": "margem",
+}
+
+
+def slugify(coluna: str) -> str:
+    """'Cód. Produto' vira 'cod_produto'; 'Venda R$' vira 'venda_r'."""
+    sem_acento = unicodedata.normalize("NFKD", coluna).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", sem_acento.lower()).strip("_")
+
+
+def normalize_sales(df: pd.DataFrame) -> pd.DataFrame:
+    """Padroniza nomes de colunas, converte 'Ano' + 'Mês' em data (mes_ref) e deixa os
+    códigos de produto e de barras como texto."""
+    df = df.copy()
+    slugs = [slugify(coluna) for coluna in df.columns]
+    df.columns = [RENAME.get(slug, slug) for slug in slugs]
+    # O PMV (venda / qtde) é recalculado quando preciso, então a coluna da base é descartada
+    df = df.drop(columns=[c for c in df.columns if c.startswith("pmv")])
+
+    meses = df["mes"].astype(str).str.strip().str.lower().map(MESES)
+    if meses.isna().any():
+        desconhecidos = sorted(df.loc[meses.isna(), "mes"].astype(str).unique())
+        raise ValueError(f"Mês desconhecido: {desconhecidos}")
+
+    df["mes_ref"] = pd.to_datetime(
+        pd.DataFrame({"year": df["ano"], "month": meses.astype(int), "day": 1})
+    )
+    df["cod_produto"] = df["cod_produto"].astype(str).str.strip()
+    df["cod_barras"] = barcode_key(df["cod_barras"])
+    return df.drop(columns=["ano", "mes"])
+
+
+def barcode_key(barcodes: pd.Series) -> pd.Series:
+    """Texto sem espaços e sem zeros à esquerda, para cruzar bases com formatos diferentes:
+    '0000037804893' e 37804893 viram '37804893'."""
+    return barcodes.astype(str).str.strip().str.lstrip("0")
+
+
+def weighable_products(sales: pd.DataFrame) -> set[str]:
+    """Produtos pesáveis, identificados por heurística: venda fracionada em algum mês, ou
+    código de barras interno de balança. O ideal é trocar por um flag do cadastro."""
+    fracionado = (sales["qtde"] - sales["qtde"].round()).abs() > 1e-6
+    interno = sales["cod_barras"].str.startswith(PREFIXOS_PESAVEIS)
+    return set(sales.loc[fracionado | interno, "cod_produto"])
+
+
+def filter_eligible(sales: pd.DataFrame) -> pd.DataFrame:
+    """Mantém só os SKUs com código de barras real (8 dígitos ou mais) e que não são pesáveis."""
+    tem_codigo = sales["cod_barras"].str.len() >= MIN_BARCODE_LEN
+    pesavel = sales["cod_produto"].isin(weighable_products(sales))
+    return sales[tem_codigo & ~pesavel].reset_index(drop=True)
+
+
+def keep_closed_months(sales: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
+    """Remove o mês em andamento (o de `as_of`) e qualquer mês futuro: estão incompletos."""
+    primeiro_dia_do_mes = pd.Timestamp(as_of).normalize().replace(day=1)
+    return sales[sales["mes_ref"] < primeiro_dia_do_mes].reset_index(drop=True)
+
+
+def excluded_products(sales: pd.DataFrame) -> pd.DataFrame:
+    """Um SKU por linha, com o motivo da exclusão, para conferir se ficou algo importante de
+    fora. Os de maior venda aparecem primeiro."""
+    pesaveis_fracionado = (sales["qtde"] - sales["qtde"].round()).abs() > 1e-6
+    pesaveis_codigo = sales["cod_barras"].str.startswith(PREFIXOS_PESAVEIS)
+    motivos = pd.DataFrame(
+        {
+            "cod_produto": sales["cod_produto"],
+            "codigo interno (menos de 8 dígitos)": sales["cod_barras"].str.len() < MIN_BARCODE_LEN,
+            "pesável: venda fracionada": pesaveis_fracionado,
+            "pesável: código de balança": pesaveis_codigo,
+        }
+    ).groupby("cod_produto").any()
+
+    por_produto = sales.sort_values("mes_ref").groupby("cod_produto").agg(
+        cod_barras=("cod_barras", "last"),
+        produto=("produto", "last"),
+        departamento=("departamento", "last"),
+        grupo=("grupo", "last"),
+        subgrupo=("subgrupo", "last"),
+        venda_total=("venda", "sum"),
+        primeira_venda=("mes_ref", "min"),
+        ultima_venda=("mes_ref", "max"),
+    )
+    por_produto["motivo"] = motivos.apply(lambda linha: "; ".join(linha.index[linha]), axis=1)
+    excluidos = por_produto[por_produto["motivo"] != ""]
+    return excluidos.sort_values("venda_total", ascending=False).reset_index()

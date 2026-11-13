@@ -1,6 +1,7 @@
 .env
 *.xlsx
 *.parquet
+*.parquet
 .venv
 __pycache__/
 *.egg-info/
