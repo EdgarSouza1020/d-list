@@ -16,12 +16,21 @@ from app.stock import keep_active_products, latest_stock, stock_summary
 from app.sales import excluded_products, filter_eligible, keep_closed_months, normalize_sales
 
 
+def load_all_sales() -> pd.DataFrame:
+    """Vendas mensais: o parquet que o gestor gera (vendas.parquet) ou, na falta dele, os
+    Excel por ano (2024.xlsx, 2025.xlsx...)."""
+    parquet = INPUT_DIR / "vendas.parquet"
+    if parquet.exists():
+        return normalize_sales(load_data(parquet))
+    arquivos = list_input_files(INPUT_DIR, "20??.xlsx")
+    return pd.concat([normalize_sales(load_data(a)) for a in arquivos], ignore_index=True)
+
+
 def main() -> None:
     hoje = pd.Timestamp.today()
 
-    # Um arquivo por ano (2024.xlsx, 2025.xlsx, ...); depois será o parquet do gestor
-    arquivos = list_input_files(INPUT_DIR, "20??.xlsx")
-    todas = pd.concat([normalize_sales(load_data(a)) for a in arquivos], ignore_index=True)
+    todas = load_all_sales()
+    print(f"Vendas carregadas: {todas['mes_ref'].min():%m/%Y} a {todas['mes_ref'].max():%m/%Y}")
 
     # Para conferir se a regra de código de barras deixou algo importante de fora
     antes = todas["cod_produto"].nunique()
@@ -44,14 +53,10 @@ def main() -> None:
     colunas_estoque = ["lojas_ativas", "estoque_total", "lojas_com_estoque", "valor_estoque"]
     classificacao[colunas_estoque] = classificacao[colunas_estoque].fillna(0)
 
-    # Séries mensais só dos candidatos (fortes e médios), para os gráficos do app
-    candidatos = classificacao.loc[
-        classificacao["forca_sugestao"].isin(["forte", "media"]), ["bandeira", "cod_produto"]
-    ]
-    serie = keep_closed_months(sales, hoje).merge(candidatos, on=["bandeira", "cod_produto"])
-    serie = serie.groupby(["bandeira", "cod_produto", "mes_ref"], as_index=False)[
-        ["venda", "qtde", "margem"]
-    ].sum()
+    # Série mensal de todos os SKUs elegíveis: alimenta os gráficos e os dossiês por produto
+    serie = keep_closed_months(sales, hoje).groupby(
+        ["bandeira", "cod_produto", "mes_ref"], as_index=False
+    )[["venda", "qtde", "margem"]].sum()
     serie.to_parquet(SERIES_PATH, index=False)
     mercado.to_parquet(MARKET_PATH, index=False)
 

@@ -11,7 +11,9 @@ from app.maturity import CHAVE
 from app.sales import keep_closed_months
 
 WINDOW_MONTHS = 12  # ano móvel
-DESCRITIVAS = ["cod_barras", "produto", "departamento", "grupo", "subgrupo"]
+DESCRITIVAS = [
+    "cod_barras", "produto", "departamento", "grupo", "subgrupo", "gerente", "comprador",
+]
 
 
 def _month_index(datas: pd.Series) -> pd.Series:
@@ -33,7 +35,8 @@ def compute_metrics(
     ultimo_fechado = as_of.year * 12 + as_of.month - 1
     inicio_janela = ultimo_fechado - window_months + 1
 
-    descricao = sales.sort_values("mes_ref").groupby(CHAVE)[DESCRITIVAS].last().reset_index()
+    descritivas = [coluna for coluna in DESCRITIVAS if coluna in sales.columns]
+    descricao = sales.sort_values("mes_ref").groupby(CHAVE)[descritivas].last().reset_index()
 
     fechados = keep_closed_months(sales, as_of)
     fechados = fechados.merge(maturity[CHAVE + ["inicio_avaliacao"]], on=CHAVE)

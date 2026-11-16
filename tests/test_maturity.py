@@ -261,3 +261,36 @@ def test_excluded_products_explica_o_motivo_e_ordena_por_venda():
     assert list(resultado["cod_produto"]) == ["pesavel", "interno"]
     assert "venda fracionada" in resultado["motivo"].iloc[0]
     assert "menos de 8 dígitos" in resultado["motivo"].iloc[1]
+
+
+def test_normalize_sales_traz_gerente_e_comprador_e_trata_traco_como_sem_informacao():
+    bruto = pd.DataFrame(
+        {
+            "Ano": [2026, 2026, 2026],
+            "Mês": ["jan", "jan", "jan"],
+            "Gerente Comercial(Comprador)": ["Ana Souza", "-", None],
+            "Comprador": [" Bia Lima ", "Carlos", "-"],
+            "Cód. Produto": [1, 2, 3],
+            "Cód. Barras": [7891000100103, 7891000100104, 7891000100105],
+        }
+    )
+
+    r = normalize_sales(bruto)
+
+    assert list(r["gerente"]) == ["Ana Souza", "Sem informação", "Sem informação"]
+    assert list(r["comprador"]) == ["Bia Lima", "Carlos", "Sem informação"]
+
+
+def test_normalize_sales_aceita_o_mes_como_numero():
+    bruto = pd.DataFrame(
+        {
+            "Ano": [2026, 2026],
+            "Mês": [1, "11"],
+            "Cód. Produto": [1, 2],
+            "Cód. Barras": [7891000100103, 7891000100104],
+        }
+    )
+
+    r = normalize_sales(bruto)
+
+    assert list(r["mes_ref"]) == [pd.Timestamp("2026-01-01"), pd.Timestamp("2026-11-01")]

@@ -1,7 +1,7 @@
 import pandas as pd
 
 from app.classify import add_strength, classify_items
-from app.maturity import EM_MATURACAO, MADURO
+from app.maturity import EM_MATURACAO, MADURO, POUCOS_DADOS
 
 
 def _metricas(vendas, margens, cash=None, unidades=None, subgrupo="s", bandeira="Rede Top",
@@ -117,3 +117,15 @@ def test_medias_do_subgrupo_para_comparar_com_cada_sku():
     assert r.loc[0, "subgrupo_qtde_media"] == 6.25
     # margem ponderada: soma do cash (268) sobre soma das vendas (520)
     assert abs(r.loc[0, "subgrupo_margem_pct"] - 268 / 520) < 1e-9
+
+
+def test_item_com_poucos_meses_de_venda_nao_e_julgado_nem_entra_na_comparacao():
+    base = _subgrupo_de_8()
+    novo = _metricas([1], [0.01], estado=POUCOS_DADOS, subgrupo="s")
+    novo["cod_produto"] = "novo"
+    r = classify_items(pd.concat([base, novo], ignore_index=True))
+
+    assert r.loc[8, "quadrante"] == "poucos_dados"
+    assert not r.loc[8, "sugerido_dlist"]
+    assert (r.loc[:7, "skus_no_subgrupo"] == 8).all()
+    assert "Poucos meses" in r.loc[8, "motivo"]

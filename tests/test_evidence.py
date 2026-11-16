@@ -19,7 +19,8 @@ def _sku(**mudancas):
     base = {
         "venda_media_mes": 691.0, "pct_venda": 0.10, "qtde_media_mes": 4.0, "pct_unidades": 0.15,
         "margem_pct": 0.08, "pct_margem_pct": 0.10, "meses_com_venda": 3, "meses_na_janela": 12,
-        "skus_no_subgrupo": 40, "mercado_ranking": 900, "mercado_itens_categoria": 1000,
+        "skus_no_subgrupo": 40, "departamento": "Mercearia", "grupo": "Cafe",
+        "subgrupo": "Cafe Soluvel", "mercado_ranking": 900, "mercado_itens_categoria": 1000,
         "mercado_categoria": "CERVEJA", "mercado_curva": "C", "sinal_mercado": "confirma",
         "mercado_crescimento": np.nan, "pmv": 5.0, "mercado_preco_medio": 4.0,
         "valor_estoque": 0.0, "estoque_total": 0.0, "lojas_com_estoque": 0, "reentrada": False,
@@ -172,6 +173,7 @@ def test_bloco_de_resumo_lado_a_lado_com_o_subgrupo():
                     mercado_ranking=28, mercado_itens_categoria=31, mercado_curva="C")
 
     assert build_resume_block(sku).split("\n") == [
+        "Subgrupo: Cafe Soluvel (Mercearia › Cafe)",
         "Média de venda do produto: R$ 59",
         "Média do subgrupo: R$ 250",
         "Margem do produto: 24%",

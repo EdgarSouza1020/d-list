@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -5,18 +7,25 @@ from openpyxl import load_workbook
 
 from app.decisions import load_decisions
 from app.import_decisions import import_decisions
-from app.report import _eh_mes, free_path, pending_priorities, write_workbook
+from app.report import (
+    _eh_mes,
+    free_path,
+    pending_priorities,
+    write_packages,
+    write_workbook,
+)
 
 
 def _resultado():
     linhas = []
     casos = [
-        ("Rede Top", "1", "forte"), ("Rede Top", "2", "forte"),
-        ("Preceiro", "1", "forte"), ("Preceiro", "3", "media"),
+        ("Rede Top", "1", "forte", "Ana", "Bia"), ("Rede Top", "2", "forte", "Ana", "Carlos"),
+        ("Preceiro", "1", "forte", "Dora", "Bia"), ("Preceiro", "3", "media", "Dora", "Bia"),
     ]
-    for bandeira, cod, forca in casos:
+    for bandeira, cod, forca, gerente, comprador in casos:
         linhas.append(
             {
+                "gerente": gerente, "comprador": comprador,
                 "bandeira": bandeira, "cod_produto": cod, "cod_barras": "789" + cod,
                 "produto": f"Produto {cod}", "departamento": "Bebidas", "grupo": "g",
                 "subgrupo": "s", "sugerido_dlist": True, "forca_sugestao": forca,
@@ -150,3 +159,101 @@ def test_free_path_usa_sufixo_quando_o_arquivo_esta_em_uso(tmp_path, monkeypatch
 
     assert free_path(alvo).name == "r_2.xlsx"
     assert free_path(tmp_path / "outro.xlsx").name == "outro.xlsx"
+
+
+def _cabecalho(ws):
+    return [c.value for c in ws[1]]
+
+
+def test_pacotes_por_papel_diretor_gerente_e_comprador(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    dossies = {("Rede Top", "1"): tmp_path / "d1.xlsx", ("Rede Top", "2"): tmp_path / "d2.xlsx"}
+
+    pacotes = write_packages(listadas, _serie(), tmp_path / "saida", dossies=dossies)
+
+    por_nome = {(p["papel"], p["nome"]): p for p in pacotes}
+    assert set(por_nome) == {
+        ("diretor", "Visão geral"), ("gerente", "Ana"), ("gerente", "Dora"),
+        ("comprador", "Bia"), ("comprador", "Carlos"),
+    }
+    assert por_nome[("gerente", "Ana")]["itens"] == 2
+    assert por_nome[("comprador", "Bia")]["itens"] == 2  # um da Rede Top e um do Preceiro
+    assert por_nome[("comprador", "Carlos")]["dossies"] == [str(tmp_path / "d2.xlsx")]
+    assert por_nome[("diretor", "Visão geral")]["dossies"] == []
+    assert all(Path(p["arquivo"]).exists() for p in pacotes)
+    assert Path(por_nome[("gerente", "Ana")]["arquivo"]).parent.name == "Gerentes"
+
+
+def test_so_o_gerente_recebe_campos_de_decisao_e_o_responsavel_vem_preenchido(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    pacotes = {(p["papel"], p["nome"]): p for p in write_packages(listadas, _serie(), tmp_path)}
+
+    gerente = load_workbook(pacotes[("gerente", "Ana")]["arquivo"])["Rede Top"]
+    comprador = load_workbook(pacotes[("comprador", "Bia")]["arquivo"])["Rede Top"]
+
+    assert "Decisão" in _cabecalho(gerente)
+    assert gerente.cell(2, _cabecalho(gerente).index("Responsável") + 1).value == "Ana"
+    assert "Decisão" not in _cabecalho(comprador)
+    assert not comprador.data_validations.dataValidation
+
+
+def test_resumo_do_diretor_tem_tabelas_por_gerente_e_comprador(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    pacotes = {(p["papel"], p["nome"]): p for p in write_packages(listadas, _serie(), tmp_path)}
+
+    resumo = load_workbook(pacotes[("diretor", "Visão geral")]["arquivo"])["Resumo"]
+
+    texto = [c.value for linha in resumo.iter_rows() for c in linha]
+    assert "Gerente" in texto and "Comprador" in texto and "Ana" in texto and "Carlos" in texto
+
+
+def test_item_sem_gerente_gera_pacote_marcado_sem_responsavel(tmp_path):
+    resultado = _resultado()
+    resultado.loc[resultado["cod_produto"] == "2", ["gerente", "comprador"]] = "Sem informação"
+    listadas = pending_priorities(resultado, _sem_decisoes())
+
+    pacotes = write_packages(listadas, _serie(), tmp_path)
+
+    sem = [p for p in pacotes if p["sem_responsavel"]]
+    assert {p["papel"] for p in sem} == {"gerente", "comprador"}
+
+
+def test_importa_o_arquivo_do_gerente_com_o_responsavel_prefilled(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    pacotes = {(p["papel"], p["nome"]): p for p in write_packages(listadas, _serie(), tmp_path)}
+    arquivo = Path(pacotes[("gerente", "Ana")]["arquivo"])
+    livro = load_workbook(arquivo)
+    ws = livro["Rede Top"]
+    ws.cell(2, _cabecalho(ws).index("Decisão") + 1, "Aprovado")  # sem preencher o Responsável
+    livro.save(arquivo)
+    db = tmp_path / "d.db"
+
+    assert import_decisions(arquivo, db_path=db) == 1
+
+    assert load_decisions(db).iloc[0]["decidido_por"] == "Ana"
+
+
+def _decisoes(status, quando):
+    return pd.DataFrame(
+        {"bandeira": ["Rede Top"], "cod_produto": ["1"], "status": [status],
+         "decidido_em": [quando]}
+    )
+
+
+def test_recusado_fica_6_meses_de_fora_e_depois_volta():
+    hoje = pd.Timestamp("2026-11-16")
+    recente = pending_priorities(_resultado(), _decisoes("recusado", "2026-06-01T10:00:00"), hoje)
+    vencida = pending_priorities(_resultado(), _decisoes("recusado", "2026-05-15T10:00:00"), hoje)
+
+    assert ("Rede Top", "1") not in set(zip(recente["bandeira"], recente["cod_produto"]))
+    assert ("Rede Top", "1") in set(zip(vencida["bandeira"], vencida["cod_produto"]))
+
+
+def test_aprovado_nunca_volta_e_adiado_sempre_volta():
+    hoje = pd.Timestamp("2026-11-16")
+    antigo = "2020-01-01T10:00:00"
+    aprovado = pending_priorities(_resultado(), _decisoes("aprovado", antigo), hoje)
+    adiado = pending_priorities(_resultado(), _decisoes("adiado", "2026-11-15T10:00:00"), hoje)
+
+    assert ("Rede Top", "1") not in set(zip(aprovado["bandeira"], aprovado["cod_produto"]))
+    assert ("Rede Top", "1") in set(zip(adiado["bandeira"], adiado["cod_produto"]))

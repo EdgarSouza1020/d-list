@@ -175,6 +175,11 @@ def _meses_entre(inicio: pd.Timestamp, fim: pd.Timestamp) -> int:
     return (fim.year - inicio.year) * 12 + fim.month - inicio.month
 
 
+def _avaliados(n: int) -> str:
+    """'1 mês avaliado' / '5 meses avaliados'."""
+    return f"{_plural_meses(n)} " + ("avaliado" if n == 1 else "avaliados")
+
+
 def _plural_meses(n: int) -> str:
     return plural(n, "mês", "meses")
 
@@ -217,7 +222,7 @@ def build_history(sku: pd.Series, as_of: pd.Timestamp) -> list[str]:
     avaliados = int(sku["meses_avaliados"])
     frases.append(
         f"A avaliação começou em {mes_ano(sku['inicio_avaliacao'])}, depois dos 3 meses de "
-        f"maturação; {_plural_meses(avaliados)} avaliados até agora."
+        f"maturação; {_avaliados(avaliados)} até agora."
         if perfil != PERFIL_ANTIGO or sku["primeira_venda_confiavel"]
         else f"Avaliado nos últimos {int(sku['meses_na_janela'])} meses (o ano móvel inteiro)."
     )
@@ -253,6 +258,7 @@ def build_resume_block(sku: pd.Series) -> str:
     else:
         mercado = ["Mercado: item não encontrado na pesquisa"]
     linhas = [
+        f"Subgrupo: {sku['subgrupo']} ({sku['departamento']} › {sku['grupo']})",
         f"Média de venda do produto: {brl(sku['venda_media_mes'])}",
         f"Média do subgrupo: {brl(sku['subgrupo_venda_media'])}",
         f"Margem do produto: {margem(sku['margem_pct'])}",

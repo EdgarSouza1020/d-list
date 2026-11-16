@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.curves import abc_classes
-from app.maturity import EM_MATURACAO
+from app.maturity import EM_MATURACAO, MADURO, POUCOS_DADOS
 
 SUBGRUPO = ["bandeira", "grupo", "subgrupo"]
 
@@ -36,6 +36,16 @@ NICHO = "nicho"
 ATENCAO = "atencao"
 D_LIST = "d_list"
 SEM_COMPARAVEIS = "sem_comparaveis"
+
+ROTULOS_QUADRANTE = {
+    ESTRELA: "Estrela",
+    NICHO: "Nicho",
+    ATENCAO: "Atenção",
+    D_LIST: "D-List",
+    EM_MATURACAO: "Em maturação",
+    POUCOS_DADOS: "Poucos meses de venda",
+    SEM_COMPARAVEIS: "Sem comparáveis",
+}
 
 
 def _percentis(comparaveis: pd.DataFrame) -> pd.DataFrame:
@@ -67,12 +77,13 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     - Camada 2: entre os D-LIST, prioridade "alta" para quem está no pior quartil (ou pior
       terço, em subgrupo pequeno) de Unidades e de Margem % ao mesmo tempo (giro baixo e
       margem baixa não se compensam). Margem cash não entra: ela já cai junto com o giro.
-    - SKU em maturação não é avaliado nem entra na comparação.
+    - SKU em maturação ou com poucos meses avaliados (menos de 3) não é julgado nem entra na
+      comparação: ainda não há histórico suficiente.
     - Subgrupo com menos de 3 SKUs avaliáveis não tem comparação: vira `sem_comparaveis`.
     - O limite por subgrupo (25%, e sempre ficam 3) decide quantos viram sugestão.
     """
     df = metrics.copy()
-    avaliaveis = df["estado"] != EM_MATURACAO
+    avaliaveis = df["estado"] == MADURO
     comparaveis = _percentis(df[avaliaveis].copy())
     df = df.join(comparaveis[list(PERCENTIS.values()) + COLUNAS_SUBGRUPO])
     df.loc[avaliaveis, "curva"] = abc_classes(
@@ -83,13 +94,14 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     margem_alta = df["pct_margem_pct"] > 0.5
     df["quadrante"] = np.select(
         [
+            df["estado"] == EM_MATURACAO,
             ~avaliaveis,
             df["skus_no_subgrupo"] < MIN_PEERS,
             venda_alta & margem_alta,
             ~venda_alta & margem_alta,
             venda_alta & ~margem_alta,
         ],
-        [EM_MATURACAO, SEM_COMPARAVEIS, ESTRELA, NICHO, ATENCAO],
+        [EM_MATURACAO, POUCOS_DADOS, SEM_COMPARAVEIS, ESTRELA, NICHO, ATENCAO],
         default=D_LIST,
     )
 
@@ -129,6 +141,8 @@ _DESCRICAO_QUADRANTE = {
 def _motivo(linha) -> str:
     if linha.quadrante == EM_MATURACAO:
         return "Produto novo: ainda não completou o período de maturação"
+    if linha.quadrante == POUCOS_DADOS:
+        return "Poucos meses de venda avaliados: ainda não dá para julgar o desempenho"
     if linha.quadrante == SEM_COMPARAVEIS:
         return "Subgrupo com poucos itens: não há com quem comparar"
     margem = "sem margem" if pd.isna(linha.margem_pct) else f"margem de {linha.margem_pct:.1%}"

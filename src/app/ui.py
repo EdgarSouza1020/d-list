@@ -4,18 +4,11 @@ import pandas as pd
 import streamlit as st
 
 from app import config
+from app.classify import ROTULOS_QUADRANTE
 from app.decisions import load_decisions
 
 BANDEIRAS = ["Rede Top", "Preceiro"]
 FORCA_ORDEM = ["forte", "media", "fraca"]
-ROTULOS_QUADRANTE = {
-    "estrela": "Estrela",
-    "nicho": "Nicho",
-    "atencao": "Atenção",
-    "d_list": "D-List",
-    "em_maturacao": "Em maturação",
-    "sem_comparaveis": "Sem comparáveis",
-}
 
 
 def fmt_int(valor: float) -> str:

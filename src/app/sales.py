@@ -25,7 +25,9 @@ PRODUTO_IGNORADO = "vale gas"
 BARRAS_MANTIDAS = frozenset({"4918455"})
 
 # Nome padronizado (ja sem acento e sem simbolos) -> nome final usado no projeto
+SEM_INFORMACAO = "Sem informação"
 RENAME = {
+    "gerente_comercial_comprador": "gerente",
     "sub_grupo": "subgrupo",
     "qtde_venda": "qtde",
     "venda_r": "venda",
@@ -48,7 +50,14 @@ def normalize_sales(df: pd.DataFrame) -> pd.DataFrame:
     # O PMV (venda / qtde) é recalculado quando preciso, então a coluna da base é descartada
     df = df.drop(columns=[c for c in df.columns if c.startswith("pmv")])
 
-    meses = df["mes"].astype(str).str.strip().str.lower().map(MESES)
+    for responsavel in ("gerente", "comprador"):
+        if responsavel in df.columns:
+            nome = df[responsavel].astype("string").str.strip()
+            df[responsavel] = nome.where(nome.notna() & ~nome.isin(["", "-"]), SEM_INFORMACAO)
+
+    texto_mes = df["mes"].astype(str).str.strip().str.lower()
+    numero = pd.to_numeric(texto_mes, errors="coerce")  # o parquet pode trazer o mês como 1..12
+    meses = texto_mes.map(MESES).fillna(numero.where(numero.between(1, 12)))
     if meses.isna().any():
         desconhecidos = sorted(df.loc[meses.isna(), "mes"].astype(str).unique())
         raise ValueError(f"Mês desconhecido: {desconhecidos}")

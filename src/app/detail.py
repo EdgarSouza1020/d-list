@@ -19,7 +19,7 @@ def _peers(result: pd.DataFrame, sku: pd.Series) -> pd.DataFrame:
         (result["bandeira"] == sku["bandeira"])
         & (result["grupo"] == sku["grupo"])
         & (result["subgrupo"] == sku["subgrupo"])
-        & ~result["quadrante"].isin(["em_maturacao", "sem_comparaveis"])
+        & ~result["quadrante"].isin(["em_maturacao", "poucos_dados", "sem_comparaveis"])
     )
     return result[mesmo_subgrupo]
 

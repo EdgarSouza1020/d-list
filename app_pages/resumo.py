@@ -11,7 +11,7 @@ df = with_decisions(result_or_stop())
 df = df[df["bandeira"].isin(selected_banners())]
 fortes = df[df["sugerido_dlist"] & (df["forca_sugestao"] == "forte")]
 pendentes = fortes[fortes["decisao"].isna()]
-avaliados = df[df["quadrante"] != "em_maturacao"]
+avaliados = df[~df["quadrante"].isin(["em_maturacao", "poucos_dados"])]
 
 with st.grid(4, gap="medium"):
     st.metric("Prioridades (fortes)", fmt_int(len(fortes)), border=True, height="stretch")
