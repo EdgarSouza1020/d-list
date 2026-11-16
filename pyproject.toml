@@ -17,8 +17,8 @@ testpaths = ["tests"]
 ignore-paths = ["^\\.venv/.*", "^venv/.*"]
 
 [tool.pylint.design]
-max-args = 8
-max-positional-arguments = 8
+max-args = 10
+max-positional-arguments = 10
 max-locals = 20
 
 [tool.pylint.format]
@@ -30,3 +30,6 @@ disable = [
     "missing-class-docstring",
     "missing-function-docstring",
 ]
+
+[tool.pylint.similarities]
+min-similarity-lines = 12

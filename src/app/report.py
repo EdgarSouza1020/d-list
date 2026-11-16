@@ -2,10 +2,12 @@
 
 Cada arquivo tem uma aba de resumo, uma aba por bandeira (só as sugestões fortes que ainda não
 foram decididas) e um Leia-me. São gerados três tipos, um por papel:
-- diretor: visão geral de tudo, sem campos de decisão;
-- gerente: só os itens da carteira dele, com os campos de decisão (é quem decide);
-- comprador: só os itens dele, para ficar ciente (sem campos de decisão).
-Depois da reunião, o arquivo do gerente preenchido é lido por `app.import_decisions`.
+- diretor: visão geral de tudo, sem campos para preencher;
+- comprador: só os itens dele, com os campos do PARECER (de acordo ou discordo);
+- gerente: só os itens dele, com os pareceres dos compradores já compilados ao lado de cada
+  item e os campos da DECISÃO (é quem decide).
+Todo arquivo abre com um painel de indicadores. Os arquivos preenchidos são lidos por
+`app.import_decisions` (gerente) e `app.import_pareceres` (comprador).
 """
 
 import re
@@ -17,8 +19,8 @@ from pathlib import Path
 import pandas as pd
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
-from openpyxl.formatting.rule import ColorScaleRule
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.formatting.rule import CellIsRule, ColorScaleRule
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.worksheet import Worksheet
@@ -38,6 +40,7 @@ from app.evidence import (
     mes_ano,
     product_profile,
 )
+from app.kpis import scope_kpis
 from app.sales import SEM_INFORMACAO
 
 PAPEL_DIRETOR, PAPEL_GERENTE, PAPEL_COMPRADOR = "diretor", "gerente", "comprador"
@@ -45,7 +48,15 @@ BANDEIRAS = ("Rede Top", "Preceiro")
 OPCOES_DECISAO = ("Aprovado", "Recusado", "Adiado")
 MESES_NA_TABELA = 12  # ano móvel
 
+OPCOES_PARECER = ("De acordo", "Discordo")
+MODO_DECISAO, MODO_PARECER, MODO_LEITURA = "decisao", "parecer", "leitura"
+MODO_DO_PAPEL = {
+    PAPEL_GERENTE: MODO_DECISAO, PAPEL_COMPRADOR: MODO_PARECER, PAPEL_DIRETOR: MODO_LEITURA,
+}
+
 COLUNAS_DECISAO = ["Decisão", "Motivo da decisão", "Responsável"]
+COLUNAS_PARECER = ["Parecer do comprador", "Motivo do parecer"]
+SEM_PARECER = "Sem parecer"
 COL_CODIGO = "Código"
 
 _COR_CABECALHO = PatternFill("solid", fgColor="C0141F")
@@ -106,12 +117,30 @@ def _justificativa(sku: pd.Series) -> str:
     return f"{build_summary(sku)}\n\n{verificacoes}"
 
 
+def _com_pareceres(df: pd.DataFrame, pareceres: pd.DataFrame) -> pd.DataFrame:
+    """Acrescenta o parecer do comprador e o motivo; sem parecer vira 'Sem parecer'."""
+    # nomes próprios: a classificação já tem uma coluna `motivo` que não pode colidir
+    p = pareceres[["bandeira", "cod_produto", "parecer", "motivo"]].rename(
+        columns={"parecer": "_parecer", "motivo": "_motivo_parecer"}
+    )
+    df = df.merge(p, on=["bandeira", "cod_produto"], how="left")
+    rotulo = {"de acordo": "De acordo", "discordo": "Discordo"}
+    return df.assign(**{
+        COLUNAS_PARECER[0]: df["_parecer"].map(rotulo).fillna(SEM_PARECER),
+        COLUNAS_PARECER[1]: df["_motivo_parecer"].fillna(""),
+    })
+
+
 def build_rows(
-    prioridades: pd.DataFrame, serie: pd.DataFrame, as_of: pd.Timestamp | None = None
+    prioridades: pd.DataFrame, serie: pd.DataFrame, as_of: pd.Timestamp | None = None,
+    pareceres: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Tabela final de uma ou mais bandeiras, já com os nomes de coluna que vão para o Excel."""
+    """Tabela final de uma ou mais bandeiras, já com os nomes de coluna que vão para o Excel.
+    Com `pareceres`, traz também o parecer do comprador (os que discordam vêm primeiro)."""
     as_of = pd.Timestamp.today() if as_of is None else pd.Timestamp(as_of)
     df = prioridades.merge(_ultimos_meses(serie), on=["bandeira", "cod_produto"], how="left")
+    if pareceres is not None:
+        df = _com_pareceres(df, pareceres)
     meses = [c for c in df.columns if _eh_mes(c)]
     df = df.assign(
         **{
@@ -140,13 +169,17 @@ def build_rows(
     )
     colunas = [
         COL_CODIGO, "Cód. barras", "Produto", "Departamento", "Subgrupo", "Gerente", "Comprador",
+        *(COLUNAS_PARECER if pareceres is not None else []),
         "Perfil", "Venda média/mês", "Margem %", "Unid./mês", "Estoque parado (custo)",
         "Nosso preço", "Preço no mercado", "Categoria do mercado", "Faturamento no mercado", *meses,
         "Resumo", "História do produto", "Por que sugerimos",
     ]
     ordem_perfil = {PERFIL_NOVO: 0, PERFIL_VOLTOU: 1}
-    df = df.assign(_perfil=df["Perfil"].map(ordem_perfil).fillna(2))
-    df = df.sort_values(["_perfil", "Departamento", "Subgrupo", "Produto"])
+    discordam = (
+        (df[COLUNAS_PARECER[0]] != "Discordo").astype(int) if pareceres is not None else 0
+    )
+    df = df.assign(_perfil=df["Perfil"].map(ordem_perfil).fillna(2), _discorda=discordam)
+    df = df.sort_values(["_discorda", "_perfil", "Departamento", "Subgrupo", "Produto"])
     return df[colunas + ["bandeira"]]
 
 
@@ -163,22 +196,29 @@ _LARGURAS = {
     COL_CODIGO: 11, "Cód. barras": 15, "Produto": 38, "Departamento": 16, "Subgrupo": 22,
     "Gerente": 16, "Comprador": 20, "Perfil": 14, "Categoria do mercado": 26, "Resumo": 46,
     "História do produto": 58, "Por que sugerimos": 80, "Decisão": 13, "Motivo da decisão": 34,
-    "Responsável": 18,
+    "Responsável": 18, "Parecer do comprador": 17, "Motivo do parecer": 34,
 }
 
 
+def _dropdown(ws: Worksheet, letra: str, ultima: int, opcoes: tuple, erro: str) -> None:
+    validacao = DataValidation(type="list", formula1='"' + ",".join(opcoes) + '"', allow_blank=True)
+    validacao.error = erro
+    ws.add_data_validation(validacao)
+    validacao.add(f"{letra}2:{letra}{max(ultima, 2)}")
+
+
 def _escrever_bandeira(
-    ws: Worksheet, dados: pd.DataFrame, com_decisao: bool = True, responsavel: str = ""
+    ws: Worksheet, dados: pd.DataFrame, modo: str = MODO_DECISAO, responsavel: str = ""
 ) -> None:
-    """Escreve a aba de uma bandeira. Com `com_decisao`, acrescenta os campos amarelos (o
-    Responsável já vem preenchido com o nome do gerente, que pode ser alterado)."""
-    extras = COLUNAS_DECISAO if com_decisao else []
+    """Escreve a aba de uma bandeira. Os campos amarelos dependem do modo: parecer (comprador),
+    decisão (gerente, com o Responsável já preenchido) ou nenhum (diretor)."""
+    extras = {MODO_DECISAO: COLUNAS_DECISAO, MODO_PARECER: COLUNAS_PARECER, MODO_LEITURA: []}[modo]
     colunas = [c for c in dados.columns if c != "bandeira"] + extras
+    preenchido = {"Responsável": responsavel or None}
     ws.append(colunas)
     for linha in dados.drop(columns="bandeira").itertuples(index=False):
         ws.append(
-            [None if pd.isna(v) else v for v in linha]
-            + [None, None, responsavel or None][: len(extras)]
+            [None if pd.isna(v) else v for v in linha] + [preenchido.get(c) for c in extras]
         )
 
     for coluna in ws[1]:
@@ -194,18 +234,27 @@ def _escrever_bandeira(
             celula.alignment = Alignment(wrap_text=True, vertical="top")
             if nome in _FORMATOS:
                 celula.number_format = _FORMATOS[nome]
-            if nome in COLUNAS_DECISAO:
+            if nome in extras:
                 celula.fill = _COR_DECISAO
 
     ultima = ws.max_row
-    if com_decisao:
-        letra_decisao = get_column_letter(colunas.index("Decisão") + 1)
-        validacao = DataValidation(
-            type="list", formula1='"' + ",".join(OPCOES_DECISAO) + '"', allow_blank=True
-        )
-        validacao.error = "Escolha Aprovado, Recusado ou Adiado."
-        ws.add_data_validation(validacao)
-        validacao.add(f"{letra_decisao}2:{letra_decisao}{max(ultima, 2)}")
+    if modo == MODO_DECISAO:
+        letra = get_column_letter(colunas.index("Decisão") + 1)
+        _dropdown(ws, letra, ultima, OPCOES_DECISAO, "Escolha Aprovado, Recusado ou Adiado.")
+    elif modo == MODO_PARECER:
+        letra = get_column_letter(colunas.index(COLUNAS_PARECER[0]) + 1)
+        _dropdown(ws, letra, ultima, OPCOES_PARECER, "Escolha De acordo ou Discordo.")
+    if modo == MODO_DECISAO and COLUNAS_PARECER[0] in colunas and ultima >= 2:
+        letra = get_column_letter(colunas.index(COLUNAS_PARECER[0]) + 1)
+        for texto, cor, letra_cor in (("Discordo", "FFC7CE", "9C0006"),
+                                      ("De acordo", "C6EFCE", "006100"),
+                                      (SEM_PARECER, "EDEDED", "595959")):
+            ws.conditional_formatting.add(
+                f"{letra}2:{letra}{ultima}",
+                CellIsRule(operator="equal", formula=[f'"{texto}"'],
+                           fill=PatternFill("solid", bgColor=cor),
+                           font=Font(bold=True, color=letra_cor)),
+            )
 
     meses = [c for c in colunas if _eh_mes(c)]
     if meses and ultima >= 2:
@@ -222,59 +271,118 @@ def _escrever_bandeira(
     ws.auto_filter.ref = ws.dimensions
 
 
-def _tabela_por(ws: Worksheet, titulo: str, listadas: pd.DataFrame, coluna: str) -> None:
-    """Itens, venda em jogo e estoque parado agrupados por `coluna` (gerente ou comprador)."""
-    ws.append([])
-    ws.append([titulo, "Itens", "Venda mensal em jogo", "Estoque parado (custo)"])
-    for celula in ws[ws.max_row]:
-        celula.fill = _COR_CABECALHO
-        celula.font = Font(bold=True, color="FFFFFF")
+_FUNDO_TILE = PatternFill("solid", fgColor="F2F2F2")
+_BORDA_TILE = Border(*(Side(style="thin", color="BFBFBF"),) * 4)
+_REAL = '"R$" #,##0'
+
+
+def _tiles(k: dict) -> list[tuple[str, float, str]]:
+    """Os indicadores do painel: (rótulo, valor, formato). Doze, em três linhas de quatro."""
+    ultima_linha = (
+        [("Pareceres: de acordo", k["pareceres_de_acordo"], "#,##0"),
+         ("Pareceres: discordo", k["pareceres_discordo"], "#,##0"),
+         ("Itens sem parecer", k["pareceres_pendentes"], "#,##0")]
+        if "pareceres_de_acordo" in k
+        else [("Itens novos no sortimento", k["skus_novos"], "#,##0"),
+              ("Itens que voltaram ao mix", k["skus_voltaram"], "#,##0"),
+              ("Itens antigos", k["skus_antigos"], "#,##0")]
+    )
+    return [
+        ("SKUs avaliados", k["skus_avaliados"], "#,##0"),
+        ("SKUs no quadrante D-List", k["skus_no_quadrante_dlist"], "#,##0"),
+        ("SKUs prioritários para decidir", k["skus_para_decidir"], "#,##0"),
+        ("% do portfólio avaliado na lista", k["pct_do_portfolio"], "0.00%"),
+        ("Venda impactada (12 meses)", k["venda_impactada"], _REAL),
+        ("% da venda do portfólio", k["pct_da_venda"], "0.00%"),
+        ("Margem impactada (12 meses)", k["margem_impactada"], _REAL),
+        ("Estoque parado (a custo)", k["estoque_parado"], _REAL),
+        ("SKUs sem estoque (saem sem custo)", k["skus_sem_estoque"], "#,##0"),
+        *ultima_linha,
+    ]
+
+
+def _escrever_tiles(ws: Worksheet, kpis: dict, linha_inicial: int) -> int:
+    """Desenha os indicadores como cartões (rótulo em cima, número grande embaixo). Devolve a
+    próxima linha livre."""
+    for posicao, (rotulo, valor, formato) in enumerate(_tiles(kpis)):
+        linha = linha_inicial + (posicao // 4) * 3
+        coluna = posicao % 4 + 1
+        topo, base = ws.cell(linha, coluna, rotulo), ws.cell(linha + 1, coluna, valor)
+        topo.font, base.font = Font(size=9, color="595959"), Font(size=18, bold=True)
+        base.number_format = formato
+        for celula in (topo, base):
+            celula.fill, celula.border = _FUNDO_TILE, _BORDA_TILE
+            celula.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.row_dimensions[linha].height = 28
+        ws.row_dimensions[linha + 1].height = 30
+    return linha_inicial + 3 * ((len(_tiles(kpis)) + 3) // 4)
+
+
+def _cabecalho_tabela(ws: Worksheet, linha: int, titulos: list[str]) -> None:
+    for coluna, titulo in enumerate(titulos, start=1):
+        celula = ws.cell(linha, coluna, titulo)
+        celula.fill, celula.font = _COR_CABECALHO, Font(bold=True, color="FFFFFF")
+
+
+def _tabela_por(ws: Worksheet, linha: int, titulo: str, listadas: pd.DataFrame, coluna: str) -> int:
+    """Itens, venda e estoque agrupados por `coluna` (gerente ou comprador). Devolve a próxima
+    linha livre."""
+    _cabecalho_tabela(ws, linha, [titulo, "Itens", "Venda impactada (12 meses)", "Estoque parado"])
     agrupado = listadas.groupby(coluna).agg(
-        itens=("cod_produto", "size"), venda=("venda_media_mes", "sum"),
-        estoque=("valor_estoque", "sum"),
+        itens=("cod_produto", "size"), venda=("venda", "sum"), estoque=("valor_estoque", "sum"),
     ).sort_values("itens", ascending=False)
-    for nome, linha in agrupado.iterrows():
-        ws.append([nome, int(linha["itens"]), linha["venda"], linha["estoque"]])
-        for celula in ws[ws.max_row][2:4]:
-            celula.number_format = '"R$" #,##0'
+    for nome, dados in agrupado.iterrows():
+        linha += 1
+        ws.cell(linha, 1, nome)
+        ws.cell(linha, 2, int(dados["itens"]))
+        for coluna_valor, valor in ((3, dados["venda"]), (4, dados["estoque"])):
+            ws.cell(linha, coluna_valor, valor).number_format = _REAL
+    return linha + 2
 
 
 def _escrever_resumo(
-    ws: Worksheet, listadas: pd.DataFrame, papel: str = PAPEL_GERENTE, para: str = ""
+    ws: Worksheet, listadas: pd.DataFrame, kpis: dict, papel: str = PAPEL_GERENTE,
+    para: str = "",
 ) -> None:
-    ws["A1"] = "Reunião de D-LIST: prioridades" + (f" · {para}" if para else "")
+    """Primeira aba: indicadores em cartões, números por bandeira e por departamento (e, para o
+    diretor, por gerente e por comprador)."""
+    ws["A1"] = "Reunião de D-LIST: compilado" + (f" · {para}" if para else "")
     ws["A1"].font = Font(bold=True, size=16)
     ws["A2"] = (
-        f"Gerado em {date.today():%d/%m/%Y}. Só aparecem as sugestões fortes ainda sem decisão."
+        f"Gerado em {date.today():%d/%m/%Y}. As prioridades são as sugestões fortes ainda sem "
+        "decisão; venda, margem e estoque são os dessas prioridades."
     )
-    periodos = listadas["mercado_periodo"].dropna().unique()
+    periodos = listadas["mercado_periodo"].dropna().unique() if len(listadas) else []
     ws["A3"] = "Período da pesquisa de mercado: " + (" | ".join(periodos) or "sem dado")
-    ws.append([])
-    ws.append(["Bandeira", "Itens para decidir", "Venda mensal em jogo", "Estoque parado (custo)"])
-    for coluna in ws[4]:
-        coluna.fill = _COR_CABECALHO
-        coluna.font = Font(bold=True, color="FFFFFF")
+    ws.merge_cells("A2:D2")
+    ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[2].height = 32
+    ws.page_setup.orientation = "landscape"  # na impressão, as 4 colunas ficam na mesma página
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    linha = _escrever_tiles(ws, kpis, 5) + 1
+
+    _cabecalho_tabela(ws, linha, ["Bandeira", "Itens para decidir", "Venda impactada (12 meses)",
+                                  "Estoque parado"])
     for bandeira in BANDEIRAS:
         parte = listadas[listadas["bandeira"] == bandeira]
-        ws.append(
-            [bandeira, len(parte), parte["venda_media_mes"].sum(), parte["valor_estoque"].sum()]
-        )
-    for linha in ws["C5":f"D{ws.max_row}"]:
-        for celula in linha:
-            celula.number_format = '"R$" #,##0'
+        linha += 1
+        ws.cell(linha, 1, bandeira)
+        ws.cell(linha, 2, len(parte))
+        ws.cell(linha, 3, float(parte["venda"].sum())).number_format = _REAL
+        ws.cell(linha, 4, float(parte["valor_estoque"].sum())).number_format = _REAL
+    linha += 2
 
-    ws.append([])
-    inicio = ws.max_row + 1
-    ws.append(["Departamento", *BANDEIRAS])
-    for coluna in ws[inicio]:
-        coluna.fill = _COR_CABECALHO
-        coluna.font = Font(bold=True, color="FFFFFF")
+    inicio = linha
+    _cabecalho_tabela(ws, inicio, ["Departamento", *BANDEIRAS])
     contagem = listadas.groupby(["departamento", "bandeira"]).size().unstack(fill_value=0)
     contagem = contagem.reindex(columns=list(BANDEIRAS), fill_value=0)
-    for departamento, linha in contagem.iterrows():
-        ws.append([departamento, *[int(v) for v in linha]])
-    fim = ws.max_row
-
+    for departamento, dados in contagem.iterrows():
+        linha += 1
+        ws.cell(linha, 1, departamento)
+        for coluna, valor in enumerate(dados, start=2):
+            ws.cell(linha, coluna, int(valor))
+    fim = linha
     if fim > inicio:
         grafico = BarChart()
         grafico.type = "bar"
@@ -283,42 +391,49 @@ def _escrever_resumo(
                          titles_from_data=True)
         grafico.set_categories(Reference(ws, min_col=1, min_row=inicio + 1, max_row=fim))
         grafico.height, grafico.width = 9, 18
-        ws.add_chart(grafico, "F4")
+        ws.add_chart(grafico, "F5")
+    linha += 2
 
     if papel == PAPEL_DIRETOR:
-        _tabela_por(ws, "Gerente", listadas, "gerente")
-        _tabela_por(ws, "Comprador", listadas, "comprador")
+        linha = _tabela_por(ws, linha, "Gerente", listadas, "gerente")
+        _tabela_por(ws, linha, "Comprador", listadas, "comprador")
 
-    for letra, largura in zip("ABCD", (26, 20, 24, 24)):
-        ws.column_dimensions[letra].width = largura
+    for letra in "ABCD":
+        ws.column_dimensions[letra].width = 28
 
 
 _COMO_USAR = {
     PAPEL_GERENTE: [
-        "1. Abra a aba da sua bandeira (Rede Top ou Preceiro). Cada linha é um item da sua "
-        "carteira que sugerimos tirar do sortimento.",
-        "2. Leia as colunas \"Resumo\" e \"Por que sugerimos\": elas explicam, com números, "
+        "1. A primeira aba traz os indicadores da sua carteira. Em seguida, abra a aba da "
+        "bandeira (Rede Top ou Preceiro): cada linha é um item da sua carteira que sugerimos "
+        "tirar do sortimento.",
+        "2. Os compradores já deram o parecer deles: a coluna \"Parecer do comprador\" mostra "
+        "De acordo, Discordo (com o motivo) ou Sem parecer. Os que discordam vêm primeiro.",
+        "3. Leia as colunas \"Resumo\" e \"Por que sugerimos\": elas explicam, com números, "
         "por que o item está na lista. Os dossiês trazem as bases completas, se precisar "
         "conferir algum número.",
-        "3. Nas colunas amarelas, escolha a Decisão (Aprovado, Recusado ou Adiado), escreva "
-        "o Motivo e confira o seu nome em Responsável.",
-        "4. Recusar exige motivo. Itens recusados não voltam a ser sugeridos; os adiados "
-        "voltam na próxima rodada.",
-        "5. Salve o arquivo e devolva pelo canal combinado.",
+        "4. A decisão final é sua. Nas colunas amarelas, escolha a Decisão (Aprovado, Recusado "
+        "ou Adiado), escreva o Motivo e confira o seu nome em Responsável.",
+        "5. Recusar exige motivo. Itens recusados só voltam a ser sugeridos depois de 6 meses; "
+        "os adiados voltam na próxima rodada.",
+        "6. Salve o arquivo e devolva-o preenchido, corretamente e dentro do prazo. Um único "
+        "arquivo contém todos os seus compradores.",
     ],
     PAPEL_COMPRADOR: [
-        "1. Este arquivo mostra os itens da SUA carteira que estão sugeridos para sair do "
-        "sortimento. É para você ficar ciente: quem decide é o gerente.",
-        "2. Leia as colunas \"Resumo\" e \"Por que sugerimos\". Se discordar de algum item "
-        "(sazonalidade, exigência do fornecedor, lançamento), avise o seu gerente antes da "
-        "decisão.",
-        "3. Os dossiês trazem as bases completas, se precisar conferir algum número.",
+        "1. A primeira aba traz os indicadores da sua carteira. Em seguida, abra a aba da "
+        "bandeira: cada linha é um item da SUA carteira que está sugerido para sair do "
+        "sortimento.",
+        "2. Leia as colunas \"Resumo\" e \"Por que sugerimos\". Os dossiês trazem as bases "
+        "completas, se precisar conferir algum número.",
+        "3. Dê o seu parecer nas colunas amarelas: De acordo ou Discordo. Se discordar, o "
+        "motivo é obrigatório (sazonalidade, exigência do fornecedor, lançamento...).",
+        "4. Devolva o arquivo preenchido dentro do prazo. O seu parecer vai junto ao arquivo do "
+        "gerente, que toma a decisão final.",
     ],
     PAPEL_DIRETOR: [
-        "1. Visão geral de todas as sugestões fortes ainda sem decisão, das duas bandeiras.",
-        "2. O Resumo mostra quantos itens, venda em jogo e estoque parado por gerente e por "
-        "comprador.",
-        "3. As decisões são tomadas pelos gerentes nos arquivos deles; este arquivo é só "
+        "1. Visão geral de todas as sugestões fortes ainda sem decisão, das duas bandeiras. A "
+        "primeira aba traz os indicadores e as tabelas por gerente e por comprador.",
+        "2. Os compradores dão o parecer e os gerentes decidem, cada um no seu arquivo; este é só "
         "para acompanhar.",
     ],
 }
@@ -359,19 +474,23 @@ def _escrever_leia_me(ws: Worksheet, papel: str = PAPEL_GERENTE) -> None:
 def write_workbook(
     listadas: pd.DataFrame, serie: pd.DataFrame, caminho: Path, papel: str = PAPEL_GERENTE,
     para: str = "", responsavel: str = "", as_of: pd.Timestamp | None = None,
+    universo: pd.DataFrame | None = None, pareceres: pd.DataFrame | None = None,
 ) -> Path:
-    """Escreve o Excel da reunião para um papel e devolve o caminho. Só o gerente recebe os
-    campos de decisão."""
-    tabela = build_rows(listadas, serie, as_of)
+    """Escreve o Excel de um papel e devolve o caminho. `universo` é a carteira avaliada da
+    pessoa (para os indicadores); `pareceres` (só para o gerente) traz o parecer dos compradores
+    ao lado de cada item."""
+    as_of = pd.Timestamp.today() if as_of is None else pd.Timestamp(as_of)
+    modo = MODO_DO_PAPEL[papel]
+    tabela = build_rows(listadas, serie, as_of, pareceres)
+    kpis = scope_kpis(universo if universo is not None else listadas, listadas, as_of, pareceres)
     livro = Workbook()
-    _escrever_resumo(livro.active, listadas, papel, para)
-    livro.active.title = "Resumo"
+    resumo = livro.active
+    resumo.title = "Resumo"  # antes de criar o gráfico: ele guarda o nome da aba nas referências
+    _escrever_resumo(resumo, listadas, kpis, papel, para)
     for bandeira in BANDEIRAS:
         dados = tabela[tabela["bandeira"] == bandeira]
         if not dados.empty:
-            _escrever_bandeira(
-                livro.create_sheet(bandeira), dados, papel == PAPEL_GERENTE, responsavel
-            )
+            _escrever_bandeira(livro.create_sheet(bandeira), dados, modo, responsavel)
     _escrever_leia_me(livro.create_sheet("Leia-me"), papel)
     caminho.parent.mkdir(parents=True, exist_ok=True)
     livro.save(caminho)
@@ -387,20 +506,29 @@ def _nome_de_arquivo(nome: str) -> str:
 def write_packages(
     listadas: pd.DataFrame, serie: pd.DataFrame, pasta: Path,
     as_of: pd.Timestamp | None = None, dossies: dict[tuple[str, str], Path] | None = None,
+    universo: pd.DataFrame | None = None, pareceres: pd.DataFrame | None = None,
+    papeis: tuple[str, ...] = (PAPEL_DIRETOR, PAPEL_GERENTE, PAPEL_COMPRADOR),
 ) -> list[dict]:
-    """Gera os arquivos de cada papel em `pasta` (Diretor/, Gerentes/, Compradores/) e devolve
-    o manifesto: um dicionário por arquivo, com o papel, o nome, o caminho e os dossiês dos
-    itens dessa pessoa (para o fluxo de envio anexar)."""
+    """Gera os arquivos dos `papeis` em `pasta` (Diretor/, Gerentes/, Compradores/) e devolve o
+    manifesto: um dicionário por arquivo, com o papel, o nome, o caminho e os dossiês dos itens
+    dessa pessoa (para o fluxo de envio anexar).
+
+    `universo` é a classificação completa (base dos indicadores). `pareceres` só entra nos
+    arquivos dos gerentes."""
     dossies = dossies or {}
     pacotes: list[dict] = []
 
-    def gerar(papel: str, nome: str, parte: pd.DataFrame, subpasta: str) -> None:
+    def gerar(papel: str, nome: str, parte: pd.DataFrame, subpasta: str, coluna: str) -> None:
         arquivo = free_path(pasta / subpasta / f"{_nome_de_arquivo(nome)}.xlsx")
+        carteira = universo
+        if universo is not None and coluna:
+            carteira = universo[universo[coluna] == nome]
         write_workbook(
             parte, serie, arquivo, papel,
             para="" if papel == PAPEL_DIRETOR else nome,
             responsavel=nome if papel == PAPEL_GERENTE and nome != SEM_INFORMACAO else "",
-            as_of=as_of,
+            as_of=as_of, universo=carteira,
+            pareceres=pareceres if papel == PAPEL_GERENTE else None,
         )
         anexos = sorted(
             str(dossies[chave])
@@ -415,12 +543,13 @@ def write_packages(
             pacote["gerentes"] = sorted(parte["gerente"].unique())
         pacotes.append(pacote)
 
-    gerar(PAPEL_DIRETOR, "Visão geral", listadas, "Diretor")
+    if PAPEL_DIRETOR in papeis:
+        gerar(PAPEL_DIRETOR, "Visão geral", listadas, "Diretor", "")
     for papel, coluna, subpasta in ((PAPEL_GERENTE, "gerente", "Gerentes"),
                                     (PAPEL_COMPRADOR, "comprador", "Compradores")):
-        if coluna in listadas.columns:
+        if papel in papeis and coluna in listadas.columns:
             for nome, parte in listadas.groupby(coluna):
-                gerar(papel, str(nome), parte, subpasta)
+                gerar(papel, str(nome), parte, subpasta, coluna)
     return pacotes
 
 
@@ -442,7 +571,7 @@ def main() -> None:
     serie = pd.read_parquet(config.SERIES_PATH)
     listadas = pending_priorities(resultado, load_decisions())
     pasta = config.OUTPUT_DIR / "reunioes" / f"{date.today():%Y-%m-%d}"
-    pacotes = write_packages(listadas, serie, pasta)
+    pacotes = write_packages(listadas, serie, pasta, universo=resultado)
     print(f"{len(listadas)} itens para decidir. {len(pacotes)} arquivos em {pasta}")
     print(f"Estoque parado nas prioridades: {brl(listadas['valor_estoque'].sum())}")
 

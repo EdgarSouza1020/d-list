@@ -47,7 +47,8 @@ NOMES_LOJAS = {
 }
 
 # Regras do fluxo de aprovação
-PRAZO_DECISAO_DIAS = 7  # depois disso, o gerente recebe lembrete diário
+PRAZO_PARECER_DIAS = 3  # o comprador dá o parecer; depois disso, o arquivo vai para o gerente
+PRAZO_DECISAO_DIAS = 7  # prazo do gerente (conta do envio do consolidado); depois, lembrete diário
 RECUSA_MESES = 6  # item recusado fica de fora por este tempo e depois volta a ser sugerido
 
 # Arquivos que o gestor gera em uma pasta de rede (CIFS) e o script traz para o input.

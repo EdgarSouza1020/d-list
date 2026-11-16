@@ -10,6 +10,7 @@ from app.import_decisions import import_decisions
 from app.report import (
     _eh_mes,
     free_path,
+    COL_CODIGO,
     pending_priorities,
     write_packages,
     write_workbook,
@@ -25,7 +26,8 @@ def _resultado():
     for bandeira, cod, forca, gerente, comprador in casos:
         linhas.append(
             {
-                "gerente": gerente, "comprador": comprador,
+                "gerente": gerente, "comprador": comprador, "quadrante": "d_list",
+                "venda": 1200.0, "margem": 60.0, "motivo": "motivo da classificacao",
                 "bandeira": bandeira, "cod_produto": cod, "cod_barras": "789" + cod,
                 "produto": f"Produto {cod}", "departamento": "Bebidas", "grupo": "g",
                 "subgrupo": "s", "sugerido_dlist": True, "forca_sugestao": forca,
@@ -184,7 +186,7 @@ def test_pacotes_por_papel_diretor_gerente_e_comprador(tmp_path):
     assert Path(por_nome[("gerente", "Ana")]["arquivo"]).parent.name == "Gerentes"
 
 
-def test_so_o_gerente_recebe_campos_de_decisao_e_o_responsavel_vem_preenchido(tmp_path):
+def test_gerente_decide_comprador_da_parecer_e_o_responsavel_vem_preenchido(tmp_path):
     listadas = pending_priorities(_resultado(), _sem_decisoes())
     pacotes = {(p["papel"], p["nome"]): p for p in write_packages(listadas, _serie(), tmp_path)}
 
@@ -194,7 +196,8 @@ def test_so_o_gerente_recebe_campos_de_decisao_e_o_responsavel_vem_preenchido(tm
     assert "Decisão" in _cabecalho(gerente)
     assert gerente.cell(2, _cabecalho(gerente).index("Responsável") + 1).value == "Ana"
     assert "Decisão" not in _cabecalho(comprador)
-    assert not comprador.data_validations.dataValidation
+    assert _cabecalho(comprador)[-2:] == ["Parecer do comprador", "Motivo do parecer"]
+    assert "De acordo" in comprador.data_validations.dataValidation[0].formula1
 
 
 def test_resumo_do_diretor_tem_tabelas_por_gerente_e_comprador(tmp_path):
@@ -257,3 +260,94 @@ def test_aprovado_nunca_volta_e_adiado_sempre_volta():
 
     assert ("Rede Top", "1") not in set(zip(aprovado["bandeira"], aprovado["cod_produto"]))
     assert ("Rede Top", "1") in set(zip(adiado["bandeira"], adiado["cod_produto"]))
+
+
+def _pareceres():
+    return pd.DataFrame(
+        {
+            "bandeira": ["Rede Top", "Rede Top"], "cod_produto": ["1", "2"],
+            "comprador": ["Bia", "Carlos"], "parecer": ["de acordo", "discordo"],
+            "motivo": ["", "item sazonal"],
+        }
+    )
+
+
+def _gerente_com_pareceres(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    pacotes = write_packages(
+        listadas, _serie(), tmp_path, universo=_resultado(), pareceres=_pareceres(),
+        papeis=("gerente",),
+    )
+    return load_workbook(next(p["arquivo"] for p in pacotes if p["nome"] == "Ana"))
+
+
+def test_gerente_recebe_os_pareceres_compilados_e_os_que_discordam_vem_primeiro(tmp_path):
+    ws = _gerente_com_pareceres(tmp_path)["Rede Top"]
+    cab = _cabecalho(ws)
+
+    assert cab.index("Parecer do comprador") < cab.index("Perfil")  # ao lado do comprador
+    assert cab[-3:] == ["Decisão", "Motivo da decisão", "Responsável"]
+    pareceres = [ws.cell(r, cab.index("Parecer do comprador") + 1).value for r in (2, 3)]
+    assert pareceres == ["Discordo", "De acordo"]
+    assert ws.cell(2, cab.index("Motivo do parecer") + 1).value == "item sazonal"
+    assert ws.cell(2, cab.index(COL_CODIGO) + 1).value == "2"
+
+
+def test_item_sem_parecer_aparece_como_sem_parecer_para_o_gerente(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+
+    pacotes = write_packages(
+        listadas, _serie(), tmp_path, pareceres=_pareceres().iloc[:1], papeis=("gerente",)
+    )
+
+    ws = load_workbook(next(p["arquivo"] for p in pacotes if p["nome"] == "Ana"))["Rede Top"]
+    cab = _cabecalho(ws)
+    valores = {ws.cell(r, cab.index("Parecer do comprador") + 1).value for r in (2, 3)}
+    assert valores == {"De acordo", "Sem parecer"}
+
+
+def _textos_da_aba(ws):
+    return [c.value for linha in ws.iter_rows() for c in linha if c.value is not None]
+
+
+def test_primeira_aba_traz_o_compilado_de_indicadores(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    pacotes = write_packages(listadas, _serie(), tmp_path, universo=_resultado())
+    diretor = next(p["arquivo"] for p in pacotes if p["papel"] == "diretor")
+
+    resumo = load_workbook(diretor)["Resumo"]
+    textos = _textos_da_aba(resumo)
+
+    for rotulo in ("SKUs avaliados", "SKUs no quadrante D-List", "SKUs prioritários para decidir",
+                   "Venda impactada (12 meses)", "Estoque parado (a custo)",
+                   "Margem impactada (12 meses)", "% da venda do portfólio"):
+        assert rotulo in textos
+    assert resumo["A6"].value == 4  # 4 SKUs avaliados (3 fortes + 1 média)
+    assert resumo["C6"].value == 3  # prioridades para decidir
+
+
+def test_indicadores_do_gerente_usam_so_a_carteira_dele(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    pacotes = write_packages(listadas, _serie(), tmp_path, universo=_resultado())
+    ana = next(p["arquivo"] for p in pacotes if p["nome"] == "Ana")
+
+    resumo = load_workbook(ana)["Resumo"]
+
+    assert resumo["A6"].value == 2 and resumo["C6"].value == 2  # só os 2 SKUs da Ana
+
+
+def test_painel_do_gerente_mostra_os_pareceres_no_lugar_do_perfil(tmp_path):
+    textos = _textos_da_aba(_gerente_com_pareceres(tmp_path)["Resumo"])
+
+    assert "Pareceres: discordo" in textos and "Itens novos no sortimento" not in textos
+
+
+def test_grafico_do_resumo_aponta_para_a_aba_resumo(tmp_path):
+    listadas = pending_priorities(_resultado(), _sem_decisoes())
+    caminho = write_packages(listadas, _serie(), tmp_path, universo=_resultado())[0]["arquivo"]
+
+    graficos = load_workbook(caminho)["Resumo"]._charts
+
+    assert graficos, "o gráfico por departamento não foi criado"
+    referencias = [serie.val.numRef.f for serie in graficos[0].series]
+    assert all(r.startswith("'Resumo'!") or r.startswith("Resumo!") for r in referencias)

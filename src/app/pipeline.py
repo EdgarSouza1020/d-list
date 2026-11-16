@@ -1,11 +1,15 @@
 """Ponto de entrada único para automação (n8n, cron, Agendador de Tarefas).
 
 Comandos:
-    python -m app.pipeline quinzenal             traz o parquet de vendas, recalcula tudo e gera
-                                                 os pacotes por pessoa e os dossiês
+    python -m app.pipeline quinzenal             traz o parquet de vendas, recalcula tudo e envia
+                                                 aos compradores (e ao diretor) o arquivo de parecer
     python -m app.pipeline quinzenal --sem-calculo   só gera os arquivos, com o último cálculo
+    python -m app.pipeline parecer ARQUIVO       registra os pareceres de um arquivo de comprador
+    python -m app.pipeline consolidar            junta os pareceres e gera UM arquivo por gerente
+                                                 (rodar após o prazo de parecer dos compradores)
     python -m app.pipeline importar ARQUIVO      registra as decisões de um arquivo de gerente
-    python -m app.pipeline lembretes             quem passou do prazo de decisão (rodar todo dia)
+    python -m app.pipeline lembretes             quem passou do prazo (comprador: parecer;
+                                                 gerente: decisão). Rodar todo dia
     python -m app.pipeline diario                traz o parquet de estoque, guarda a foto do dia
                                                  e gera o acompanhamento dos itens aprovados
 
@@ -29,13 +33,29 @@ import pandas as pd
 
 from app import config
 from app.contacts import assign_managers, attach_emails, load_contacts
-from app.decisions import approved_items, load_decisions, overdue_items, record_round
+from app.decisions import (
+    approved_items,
+    load_decisions,
+    mark_sent_to_manager,
+    overdue_items,
+    overdue_opinions,
+    record_round,
+    round_opinions,
+)
 from app.dossier import generate_dossiers
 from app.fetch import fetch_source
 from app.followup import stock_history, write_followups
 from app.history import ARQUIVOS_DIARIOS, ingest_snapshot
 from app.import_decisions import import_decisions
-from app.report import pending_priorities, write_packages
+from app.import_pareceres import import_opinions
+from app.sales import SEM_INFORMACAO
+from app.report import (
+    PAPEL_COMPRADOR,
+    PAPEL_DIRETOR,
+    PAPEL_GERENTE,
+    pending_priorities,
+    write_packages,
+)
 from app.stock import latest_stock
 
 log = logging.getLogger("d-list")
@@ -53,6 +73,19 @@ def _salvar_manifest(pasta: Path, resumo: dict) -> None:
 
 
 # ---------------------------------------------------------------------------- quinzenal
+def _avisos_aos_gerentes(listadas: pd.DataFrame, contatos: dict) -> list[dict]:
+    """Aviso (sem arquivo) para cada gerente: os compradores já receberam os itens dele e o
+    arquivo consolidado chega depois do prazo de parecer."""
+    avisos = []
+    for gerente, parte in listadas.groupby("gerente"):
+        email = contatos["gerentes"].get(gerente)
+        avisos.append(
+            {"gerente": gerente, "email": [email] if email else [], "itens": len(parte),
+             "consolidado_em_dias": config.PRAZO_PARECER_DIAS}
+        )
+    return avisos
+
+
 def build_deliverables(
     result: pd.DataFrame, series: pd.DataFrame, market: pd.DataFrame, decisions: pd.DataFrame,
     pasta: Path, as_of: pd.Timestamp | None = None, contatos: dict | None = None,
@@ -65,20 +98,27 @@ def build_deliverables(
     listadas = pending_priorities(result, decisions, as_of)
     alvo = listadas[["bandeira", "cod_produto"]].merge(result, on=["bandeira", "cod_produto"])
     dossies = generate_dossiers(alvo, result, series, market, pasta / "dossies", as_of)
-    pacotes = write_packages(listadas, series, pasta, as_of, dossies)
+    pacotes = write_packages(
+        listadas, series, pasta, as_of, dossies, universo=result,
+        papeis=(PAPEL_DIRETOR, PAPEL_COMPRADOR),
+    )
     sem_email = attach_emails(pacotes, contatos)
     record_round(listadas, _hoje(), db_path)
+    avisos_gerentes = _avisos_aos_gerentes(listadas, contatos)
+    sem_email += [f"gerente: {a['gerente']}" for a in avisos_gerentes if not a["email"]]
     resumo = {
         "status": "ok",
         "data": _hoje(),
         "pasta": str(pasta),
         "itens_para_decidir": len(listadas),
+        "prazo_parecer_dias": config.PRAZO_PARECER_DIAS,
         "prazo_decisao_dias": config.PRAZO_DECISAO_DIAS,
         "dossies": len(dossies),
-        "sem_responsavel": sum(p["itens"] for p in pacotes
-                               if p["sem_responsavel"] and p["papel"] == "gerente"),
+        "sem_responsavel": sum(a["itens"] for a in avisos_gerentes
+                               if a["gerente"] == SEM_INFORMACAO),
         "sem_email": sem_email,
         "pacotes": pacotes,
+        "avisos_gerentes": avisos_gerentes,
     }
     _salvar_manifest(pasta, resumo)
     return resumo
@@ -105,6 +145,69 @@ def run_quinzenal(recalcular: bool = True) -> dict:
     resumo["avisos"] = fonte["avisos"]
     _salvar_manifest(Path(resumo["pasta"]), resumo)
     return resumo
+
+
+# ---------------------------------------------------------------------------- parecer
+def run_parecer(arquivo: Path) -> tuple[dict, int]:
+    """Registra os pareceres de um arquivo de comprador. Devolve (json, código de saída)."""
+    try:
+        quantidade = import_opinions(arquivo)
+    except ValueError as erro:
+        problemas = [linha.lstrip("- ") for linha in str(erro).splitlines()[1:]]
+        return {"status": "erro_validacao", "arquivo": str(arquivo), "erros": problemas}, 2
+    return {"status": "ok", "arquivo": str(arquivo), "pareceres": quantidade}, 0
+
+
+# ---------------------------------------------------------------------------- consolidar
+def build_consolidation(
+    result: pd.DataFrame, series: pd.DataFrame, market: pd.DataFrame, decisions: pd.DataFrame,
+    pasta: Path, as_of: pd.Timestamp | None = None, contatos: dict | None = None,
+    db_path: Path = config.DECISIONS_DB,
+) -> dict:
+    """Junta os pareceres dos compradores e gera UM arquivo por gerente, com o parecer ao lado de
+    cada item e os campos de decisão. Daqui conta o prazo de decisão do gerente."""
+    contatos = contatos if contatos is not None else load_contacts()
+    result = assign_managers(result, contatos)
+    listadas = pending_priorities(result, decisions, as_of)
+    pareceres = round_opinions(db_path)
+    alvo = listadas[["bandeira", "cod_produto"]].merge(result, on=["bandeira", "cod_produto"])
+    dossies = generate_dossiers(alvo, result, series, market, pasta / "dossies", as_of)
+    pacotes = write_packages(
+        listadas, series, pasta, as_of, dossies, universo=result, pareceres=pareceres,
+        papeis=(PAPEL_GERENTE,),
+    )
+    sem_email = attach_emails(pacotes, contatos)
+    mark_sent_to_manager(listadas, _hoje(), db_path)
+
+    dados = listadas[["bandeira", "cod_produto", "comprador"]].merge(
+        pareceres[["bandeira", "cod_produto", "parecer"]], how="left",
+        on=["bandeira", "cod_produto"],
+    )
+    sem_parecer = dados[dados["parecer"].isna()].groupby("comprador").size()
+    resumo = {
+        "status": "ok", "data": _hoje(), "pasta": str(pasta),
+        "itens_para_decidir": len(listadas),
+        "pareceres_de_acordo": int((dados["parecer"] == "de acordo").sum()),
+        "pareceres_discordo": int((dados["parecer"] == "discordo").sum()),
+        "itens_sem_parecer": int(dados["parecer"].isna().sum()),
+        "compradores_sem_parecer": {str(k): int(v) for k, v in sem_parecer.items()},
+        "prazo_decisao_dias": config.PRAZO_DECISAO_DIAS,
+        "dossies": len(dossies), "sem_email": sem_email, "pacotes": pacotes,
+    }
+    _salvar_manifest(pasta, resumo)
+    return resumo
+
+
+def run_consolidar() -> dict:
+    """Gera os arquivos consolidados dos gerentes com os dados do último cálculo."""
+    log.info("Consolidando os pareceres...")
+    return build_consolidation(
+        pd.read_parquet(config.RESULT_PATH),
+        pd.read_parquet(config.SERIES_PATH),
+        pd.read_parquet(config.MARKET_PATH),
+        load_decisions(),
+        config.OUTPUT_DIR / "consolidado" / _hoje(),
+    )
 
 
 # ---------------------------------------------------------------------------- importar
@@ -145,11 +248,29 @@ def build_reminders(
                 ],
             }
         )
+    pendentes = overdue_opinions(hoje, config.PRAZO_PARECER_DIAS, db_path)
+    atrasados_parecer = pendentes[pendentes["em_atraso"]]
+    lembretes_compradores = []
+    for comprador, parte in atrasados_parecer.groupby("comprador"):
+        email = contatos["compradores"].get(comprador)
+        gerentes = contatos["gerentes"]
+        lembretes_compradores.append(
+            {
+                "comprador": comprador,
+                "email": [email] if email else [],
+                "cc": sorted({gerentes[g] for g in parte["gerente"] if g in gerentes}),
+                "itens_sem_parecer": len(parte),
+                "dias_max_em_aberto": int(parte["dias_em_aberto"].max()),
+            }
+        )
     return {
         "status": "ok", "data": hoje, "prazo_dias": prazo_dias,
         "itens_no_prazo": int((~itens["em_atraso"]).sum()),
         "lembretes": lembretes,
-        "sem_email": [f"gerente: {l['gerente']}" for l in lembretes if not l["email"]],
+        "prazo_parecer_dias": config.PRAZO_PARECER_DIAS,
+        "lembretes_compradores": lembretes_compradores,
+        "sem_email": [f"gerente: {l['gerente']}" for l in lembretes if not l["email"]]
+        + [f"comprador: {l['comprador']}" for l in lembretes_compradores if not l["email"]],
     }
 
 
@@ -230,6 +351,9 @@ def main(argv: list[str] | None = None) -> int:
     comandos = parser.add_subparsers(dest="comando", required=True)
     comandos.add_parser("diario")
     comandos.add_parser("lembretes")
+    comandos.add_parser("consolidar")
+    parecer = comandos.add_parser("parecer")
+    parecer.add_argument("arquivo", type=Path)
     quinzenal = comandos.add_parser("quinzenal")
     quinzenal.add_argument("--sem-calculo", action="store_true")
     importar = comandos.add_parser("importar")
@@ -244,6 +368,10 @@ def main(argv: list[str] | None = None) -> int:
                 resultado = run_diario()
             elif args.comando == "lembretes":
                 resultado = run_lembretes()
+            elif args.comando == "consolidar":
+                resultado = run_consolidar()
+            elif args.comando == "parecer":
+                resultado, codigo = run_parecer(args.arquivo)
             elif args.comando == "quinzenal":
                 resultado = run_quinzenal(recalcular=not args.sem_calculo)
             else:
