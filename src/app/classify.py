@@ -27,6 +27,10 @@ PERCENTIS = {
     "qtde_media_mes": "pct_unidades",
 }
 
+COLUNAS_SUBGRUPO = [
+    "skus_no_subgrupo", "subgrupo_venda_media", "subgrupo_qtde_media", "subgrupo_margem_pct",
+]
+
 ESTRELA = "estrela"
 NICHO = "nicho"
 ATENCAO = "atencao"
@@ -41,6 +45,12 @@ def _percentis(comparaveis: pd.DataFrame) -> pd.DataFrame:
         valores = comparaveis[metrica].fillna(-np.inf)
         comparaveis[coluna] = valores.groupby([comparaveis[c] for c in SUBGRUPO]).rank(pct=True)
     comparaveis["skus_no_subgrupo"] = grupo["cod_produto"].transform("size")
+    # Médias do subgrupo, para comparar com o SKU. A margem é ponderada pela venda.
+    comparaveis["subgrupo_venda_media"] = grupo["venda_media_mes"].transform("mean")
+    comparaveis["subgrupo_qtde_media"] = grupo["qtde_media_mes"].transform("mean")
+    margem_total = grupo["margem_cash_media_mes"].transform("sum")
+    venda_total = grupo["venda_media_mes"].transform("sum")
+    comparaveis["subgrupo_margem_pct"] = margem_total / venda_total.where(venda_total > 0)
     return comparaveis
 
 
@@ -64,7 +74,7 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     df = metrics.copy()
     avaliaveis = df["estado"] != EM_MATURACAO
     comparaveis = _percentis(df[avaliaveis].copy())
-    df = df.join(comparaveis[list(PERCENTIS.values()) + ["skus_no_subgrupo"]])
+    df = df.join(comparaveis[list(PERCENTIS.values()) + COLUNAS_SUBGRUPO])
     df.loc[avaliaveis, "curva"] = abc_classes(
         df[avaliaveis], SUBGRUPO, "venda_media_mes"
     )
@@ -108,15 +118,24 @@ def _apply_limit(df: pd.DataFrame) -> pd.Series:
     return df.index.isin(aprovados)
 
 
+_DESCRICAO_QUADRANTE = {
+    ESTRELA: "vende bem e tem boa margem",
+    NICHO: "vende pouco, mas com boa margem",
+    ATENCAO: "vende bem, mas com margem baixa",
+    D_LIST: "vende pouco e tem margem baixa",
+}
+
+
 def _motivo(linha) -> str:
     if linha.quadrante == EM_MATURACAO:
-        return "Em maturação: avaliação ainda não começou"
+        return "Produto novo: ainda não completou o período de maturação"
     if linha.quadrante == SEM_COMPARAVEIS:
-        return "Subgrupo com poucos SKUs para comparar"
+        return "Subgrupo com poucos itens: não há com quem comparar"
+    margem = "sem margem" if pd.isna(linha.margem_pct) else f"margem de {linha.margem_pct:.1%}"
     return (
-        f"{linha.quadrante}: venda média R$ {linha.venda_media_mes:,.0f}/mês "
-        f"(melhor que {linha.pct_venda:.0%} do subgrupo), margem {linha.margem_pct:.1%} "
-        f"(melhor que {linha.pct_margem_pct:.0%}); {int(linha.skus_no_subgrupo)} SKUs no subgrupo"
+        f"{_DESCRICAO_QUADRANTE[linha.quadrante].capitalize()} "
+        f"(vende R$ {linha.venda_media_mes:,.0f} por mês, {margem}) "
+        f"em comparação com os outros {int(linha.skus_no_subgrupo)} itens do subgrupo"
     )
 
 

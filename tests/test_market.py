@@ -179,3 +179,24 @@ def test_sinal_do_mercado_confirma_contesta_ou_fica_neutro():
     assert list(resultado["sinal_mercado"]) == [
         "confirma", "contesta", "contesta", "neutro", "sem_dado",
     ]
+
+
+def test_periodo_do_mercado_e_valor_da_categoria_seguem_ate_o_resultado():
+    bruto = pd.DataFrame(
+        {
+            "Markets": ["L4L AS Int SC"] * 2,
+            "Periods": ["ult 52 sem - até s45 08/11/26"] * 2,
+            "CATEGORIAS SCANTRACK": ["CERVEJA"] * 2,
+            "ITEM": ["A", "B"],
+            "BARCODE": ["111", "222"],
+            "Vendas Valor": [300.0, 100.0],
+            "Vendas Valor Ano Ant": [None, None],
+            "Vendas Unidades": [10, 5],
+            "Vendas Unidades Ano Ant": [None, None],
+        }
+    )
+
+    r = rank_in_category(dedupe_market(normalize_market(bruto)))
+
+    assert set(r["periodo"]) == {"ult 52 sem - até s45 08/11/26"}
+    assert set(r["valor_categoria"]) == {400.0}

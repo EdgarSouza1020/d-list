@@ -4,7 +4,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from app.evidence import ALERTA, OK, build_evidence
+from app.evidence import ALERTA, OK, build_evidence, build_history
 from app.market import suggest_additions
 from app.ui import load_market, load_series
 
@@ -28,9 +28,12 @@ def _evidence_block(sku: pd.Series) -> None:
     for status, texto in build_evidence(sku):
         icone = _ICONES.get(status, ":gray[:material/info:]")
         st.markdown(f"{icone} {texto}")
+    st.markdown("**História do produto**")
+    for frase in build_history(sku, pd.Timestamp.today()):
+        st.markdown(f":gray[:material/info:] {frase}")
 
 
-def _monthly_chart(sku: pd.Series, mediana_subgrupo: float) -> None:
+def _monthly_chart(sku: pd.Series, media_subgrupo: float) -> None:
     serie = load_series()
     serie = serie[
         (serie["bandeira"] == sku["bandeira"]) & (serie["cod_produto"] == sku["cod_produto"])
@@ -55,13 +58,13 @@ def _monthly_chart(sku: pd.Series, mediana_subgrupo: float) -> None:
             ],
         )
     )
-    mediana = (
-        alt.Chart(pd.DataFrame({"y": [mediana_subgrupo]}))
+    media = (
+        alt.Chart(pd.DataFrame({"y": [media_subgrupo]}))
         .mark_rule(color="#d90f1c", strokeDash=[5, 4])
         .encode(y="y:Q")
     )
-    st.altair_chart(alt.layer(barras, mediana), alt="Venda mensal do SKU")
-    st.caption("Linha tracejada: venda média mensal típica (mediana) do subgrupo.")
+    st.altair_chart(alt.layer(barras, media), alt="Venda mensal do SKU")
+    st.caption("Linha tracejada: venda média mensal do subgrupo.")
 
 
 def _compare_block(result: pd.DataFrame, sku: pd.Series) -> None:
@@ -70,10 +73,10 @@ def _compare_block(result: pd.DataFrame, sku: pd.Series) -> None:
         {
             "Métrica": ["Venda média/mês (R$)", "Unidades/mês", "Margem %"],
             "Este SKU": [sku["venda_media_mes"], sku["qtde_media_mes"], sku["margem_pct"]],
-            "Mediana do subgrupo": [
-                peers["venda_media_mes"].median(),
-                peers["qtde_media_mes"].median(),
-                peers["margem_pct"].median(),
+            "Média do subgrupo": [
+                sku["subgrupo_venda_media"],
+                sku["subgrupo_qtde_media"],
+                sku["subgrupo_margem_pct"],
             ],
         }
     )
@@ -82,9 +85,9 @@ def _compare_block(result: pd.DataFrame, sku: pd.Series) -> None:
         hide_index=True,
         column_config={
             "Este SKU": st.column_config.NumberColumn(format="%.2f"),
-            "Mediana do subgrupo": st.column_config.NumberColumn(format="%.2f"),
+            "Média do subgrupo": st.column_config.NumberColumn(format="%.2f"),
         },
-        alt="Comparação do SKU com a mediana do subgrupo",
+        alt="Comparação do SKU com a média do subgrupo",
     )
     st.markdown("**Quem sustenta o subgrupo** (maiores vendas, para onde a demanda pode ir)")
     melhores = peers[peers["cod_produto"] != sku["cod_produto"]].nlargest(5, "venda_media_mes")
@@ -131,7 +134,6 @@ def _market_block(result: pd.DataFrame, sku: pd.Series) -> None:
 
 def render_sku_detail(result: pd.DataFrame, sku: pd.Series) -> None:
     """Mostra as análises de um SKU. `result` é o resultado completo (para os comparáveis)."""
-    peers = _peers(result, sku)
     with st.container(border=True):
         st.subheader(f"{sku['produto']} · {sku['bandeira']}")
         st.caption(
@@ -146,7 +148,7 @@ def render_sku_detail(result: pd.DataFrame, sku: pd.Series) -> None:
         with direita:
             aba1, aba2, aba3 = st.tabs(["Evolução", "No subgrupo", "Mercado"])
             with aba1:
-                _monthly_chart(sku, peers["venda_media_mes"].median())
+                _monthly_chart(sku, sku["subgrupo_venda_media"])
             with aba2:
                 _compare_block(result, sku)
             with aba3:

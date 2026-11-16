@@ -1,46 +1,69 @@
 import pandas as pd
 
-from app.stock import dead_products, drop_dead_products, stock_summary
+from app.stock import keep_active_products, stock_summary
+
+# 007 e 009 são Rede Top; 015 é Preceiro
+_ESTOQUE = pd.DataFrame(
+    {
+        "idproduto": ["1", "1", "2", "2", "3", "4", "5"],
+        "idunidade": ["007", "009", "007", "015", "015", "007", "999"],
+        "status": ["Bloqueado", "Bloqueado", "Bloqueado", "Ativo", "Ativo", "Bloqueado", "Ativo"],
+        "estoque": [0.0, 1.0, 0.0, 0.0, 5.0, 0.0, 3.0],
+        "custo_estoque": [2.0, 2.0, 2.0, 2.0, 4.0, 2.0, 2.0],
+    }
+)
 
 
-def _estoque():
+def _vendas():
     return pd.DataFrame(
         {
-            "idproduto": ["1", "1", "2", "2", "3"],
-            "status_estoque": [
-                "Bloqueado Sem Estoque",
-                "Bloqueado Sem Estoque",
-                "Bloqueado Sem Estoque",
-                "Bloqueado Com Estoque",
-                "Ativo Sem Estoque",
-            ],
+            "bandeira": ["Rede Top", "Preceiro", "Rede Top", "Preceiro", "Rede Top", "Rede Top"],
+            "cod_produto": ["1", "2", "2", "3", "4", "9"],
         }
     )
 
 
-def test_dead_products_so_quem_esta_bloqueado_sem_estoque_em_todas_as_lojas():
-    assert dead_products(_estoque()) == {"1"}
+def test_so_fica_o_que_esta_ativo_em_loja_da_propria_bandeira():
+    r = keep_active_products(_vendas(), _ESTOQUE)
+
+    # "1" bloqueado em todas (mesmo com 1 unidade); "2" ativo só no Preceiro, então não vale
+    # para a Rede Top; "3" ativo no Preceiro; "4" bloqueado; "9" nem aparece no estoque
+    assert list(zip(r["bandeira"], r["cod_produto"])) == [("Preceiro", "2"), ("Preceiro", "3")]
 
 
-def test_drop_dead_products_mantem_quem_nao_esta_no_estoque():
-    vendas = pd.DataFrame({"cod_produto": ["1", "2", "9"]})
+def test_loja_fora_do_grupo_e_ignorada():
+    vendas = pd.DataFrame({"bandeira": ["Rede Top"], "cod_produto": ["5"]})
 
-    assert list(drop_dead_products(vendas, _estoque())["cod_produto"]) == ["2", "9"]
+    assert keep_active_products(vendas, _ESTOQUE).empty
 
 
-def test_stock_summary_soma_unidades_lojas_e_valor_so_de_quem_tem_estoque():
+def test_stock_summary_separa_por_bandeira_e_conta_lojas_ativas():
     estoque = pd.DataFrame(
         {
-            "idproduto": ["1", "1", "1", "2"],
-            "idunidade": ["007", "009", "010", "007"],
-            "estoque": [10.0, 5.0, 0.0, 0.0],
-            "custo_estoque": [2.0, 4.0, 3.0, 9.0],
+            "idproduto": ["1", "1", "1", "1"],
+            "idunidade": ["007", "009", "010", "015"],
+            "status": ["Ativo", "Ativo", "Bloqueado", "Ativo"],
+            "estoque": [10.0, 5.0, 0.0, 2.0],
+            "custo_estoque": [2.0, 4.0, 3.0, 10.0],
         }
     )
 
-    r = stock_summary(estoque).set_index("cod_produto")
+    r = stock_summary(estoque).set_index(["bandeira", "cod_produto"])
 
-    assert r.loc["1", "estoque_total"] == 15
-    assert r.loc["1", "lojas_com_estoque"] == 2
-    assert r.loc["1", "valor_estoque"] == 40
-    assert "2" not in r.index
+    rede = r.loc[("Rede Top", "1")]
+    assert rede["estoque_total"] == 15 and rede["lojas_com_estoque"] == 2
+    assert rede["valor_estoque"] == 40 and rede["lojas_ativas"] == 2
+    assert r.loc[("Preceiro", "1"), "valor_estoque"] == 20
+
+
+def test_stock_summary_produto_ativo_sem_estoque_aparece_com_zero():
+    estoque = pd.DataFrame(
+        {
+            "idproduto": ["2"], "idunidade": ["007"], "status": ["Ativo"],
+            "estoque": [0.0], "custo_estoque": [9.0],
+        }
+    )
+
+    r = stock_summary(estoque).iloc[0]
+
+    assert r["lojas_ativas"] == 1 and r["valor_estoque"] == 0

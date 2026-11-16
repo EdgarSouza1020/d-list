@@ -108,3 +108,12 @@ def test_forca_da_sugestao_combina_prioridade_e_mercado():
     resultado = add_strength(df)
 
     assert list(resultado["forca_sugestao"]) == ["forte", "media", "fraca", "fraca", ""]
+
+
+def test_medias_do_subgrupo_para_comparar_com_cada_sku():
+    r = classify_items(_subgrupo_de_8())
+
+    assert r.loc[0, "subgrupo_venda_media"] == 65  # média de 100..30
+    assert r.loc[0, "subgrupo_qtde_media"] == 6.25
+    # margem ponderada: soma do cash (268) sobre soma das vendas (520)
+    assert abs(r.loc[0, "subgrupo_margem_pct"] - 268 / 520) < 1e-9

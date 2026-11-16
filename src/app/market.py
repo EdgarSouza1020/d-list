@@ -14,6 +14,7 @@ CANAIS = {"L4L AS Int SC": "Rede Top", "L4L C&C Int SC": "Preceiro"}
 
 RENAME = {
     "markets": "bandeira",
+    "periods": "periodo",
     "categorias_scantrack": "categoria",
     "barcode": "cod_barras",
     "vendas_valor": "valor",
@@ -37,7 +38,9 @@ def normalize_market(df: pd.DataFrame) -> pd.DataFrame:
     df["bandeira"] = df["bandeira"].map(CANAIS)
     df["cod_barras"] = barcode_key(df["cod_barras"])
     df[["valor", "unidades"]] = df[["valor", "unidades"]].fillna(0)
-    return df.drop(columns=["periods"], errors="ignore")
+    if "periodo" not in df.columns:
+        df["periodo"] = pd.NA
+    return df
 
 
 def _sum_or_nan(serie: pd.Series) -> float:
@@ -49,10 +52,13 @@ def _sum_or_nan(serie: pd.Series) -> float:
 def dedupe_market(df: pd.DataFrame) -> pd.DataFrame:
     """Um código de barras pode vir em várias linhas (variações de descrição). Soma os
     valores e fica com a categoria e a descrição da linha que mais vendeu."""
+    if "periodo" not in df.columns:
+        df = df.assign(periodo=pd.NA)
     df = df.sort_values("valor", ascending=False)
     agrupado = df.groupby(["bandeira", "cod_barras"], as_index=False).agg(
         categoria=("categoria", "first"),
         item=("item", "first"),
+        periodo=("periodo", "first"),
         valor=("valor", "sum"),
         unidades=("unidades", "sum"),
         valor_ano_ant=("valor_ano_ant", _sum_or_nan),
@@ -72,6 +78,7 @@ def rank_in_category(market: pd.DataFrame) -> pd.DataFrame:
     total = grupo.transform("sum")
 
     df["itens_categoria"] = grupo.transform("size")
+    df["valor_categoria"] = total
     df["ranking"] = grupo.rank(method="first", ascending=False).astype(int)
     df["participacao"] = (df["valor"] / total.where(total > 0)).fillna(0)
     df["curva"] = abc_classes(df, CHAVE, "valor")

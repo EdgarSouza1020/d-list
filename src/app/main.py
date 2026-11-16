@@ -12,7 +12,7 @@ from app.market import (
 )
 from app.maturity import classify_maturity
 from app.metrics import compute_metrics
-from app.stock import drop_dead_products, latest_stock, stock_summary
+from app.stock import keep_active_products, latest_stock, stock_summary
 from app.sales import excluded_products, filter_eligible, keep_closed_months, normalize_sales
 
 
@@ -26,8 +26,9 @@ def main() -> None:
     # Para conferir se a regra de código de barras deixou algo importante de fora
     antes = todas["cod_produto"].nunique()
     estoque = latest_stock()
-    todas = drop_dead_products(todas, estoque)
-    print(f"Bloqueados sem estoque removidos: {antes - todas['cod_produto'].nunique()} SKUs")
+    todas = keep_active_products(todas, estoque)
+    removidos = antes - todas["cod_produto"].nunique()
+    print(f"Fora do sortimento (sem loja ativa) removidos: {removidos} SKUs")
     save_data(excluded_products(todas), OUTPUT_DIR / "itens_excluidos.xlsx")
 
     sales = filter_eligible(todas)
@@ -38,8 +39,9 @@ def main() -> None:
     mercado = rank_in_category(dedupe_market(mercado))
     classificacao = market_signal(attach_market_context(classificacao, mercado))
     classificacao = add_strength(classificacao)
-    classificacao = classificacao.merge(stock_summary(estoque), on="cod_produto", how="left")
-    colunas_estoque = ["estoque_total", "lojas_com_estoque", "valor_estoque"]
+    resumo_estoque = stock_summary(estoque)
+    classificacao = classificacao.merge(resumo_estoque, on=["bandeira", "cod_produto"], how="left")
+    colunas_estoque = ["lojas_ativas", "estoque_total", "lojas_com_estoque", "valor_estoque"]
     classificacao[colunas_estoque] = classificacao[colunas_estoque].fillna(0)
 
     # Séries mensais só dos candidatos (fortes e médios), para os gráficos do app
