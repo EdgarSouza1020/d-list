@@ -2,8 +2,8 @@
 
 ## 1. Instalação
 ```bash
-git clone <repositório> /opt/d-list && cd /opt/d-list
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/pip install -e .
+git clone <repositório> /opt/d-list && cd /opt/d-list   # rode tudo a partir desta pasta
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp deploy/dlist.env.example /etc/dlist/dlist.env   # e ajuste os valores
 ```
 O usuário que roda o n8n/cron precisa de leitura e escrita em `D_LIST_DATA_DIR`.

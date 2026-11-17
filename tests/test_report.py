@@ -20,8 +20,9 @@ from app.report import (
 def _resultado():
     linhas = []
     casos = [
-        ("Rede Top", "1", "forte", "Ana", "Bia"), ("Rede Top", "2", "forte", "Ana", "Carlos"),
-        ("Preceiro", "1", "forte", "Dora", "Bia"), ("Preceiro", "3", "media", "Dora", "Bia"),
+        ("Rede Top", "1", "principal", "Ana", "Bia"),
+        ("Rede Top", "2", "principal", "Ana", "Carlos"),
+        ("Preceiro", "1", "principal", "Dora", "Bia"), ("Preceiro", "3", "outros", "Dora", "Bia"),
     ]
     for bandeira, cod, forca, gerente, comprador in casos:
         linhas.append(
@@ -30,7 +31,7 @@ def _resultado():
                 "venda": 1200.0, "margem": 60.0, "motivo": "motivo da classificacao",
                 "bandeira": bandeira, "cod_produto": cod, "cod_barras": "789" + cod,
                 "produto": f"Produto {cod}", "departamento": "Bebidas", "grupo": "g",
-                "subgrupo": "s", "sugerido_dlist": True, "forca_sugestao": forca,
+                "subgrupo": "s", "sugerido_dlist": True, "lista": forca,
                 "venda_media_mes": 100.0, "pct_venda": 0.1, "qtde_media_mes": 3.0,
                 "pct_unidades": 0.1, "margem_pct": 0.05, "pct_margem_pct": 0.1,
                 "meses_com_venda": 2, "meses_na_janela": 9, "skus_no_subgrupo": 20,
@@ -72,7 +73,7 @@ def _pacote(tmp_path):
     return write_workbook(listadas, _serie(), tmp_path / "r.xlsx")
 
 
-def test_so_fortes_sem_decisao_ou_adiadas_entram_na_lista():
+def test_so_a_lista_principal_sem_decisao_ou_adiadas_entram_na_lista():
     decisoes = pd.DataFrame(
         {
             "bandeira": ["Rede Top", "Preceiro"],
@@ -322,7 +323,7 @@ def test_primeira_aba_traz_o_compilado_de_indicadores(tmp_path):
                    "Venda impactada (12 meses)", "Estoque parado (a custo)",
                    "Margem impactada (12 meses)", "% da venda do portfólio"):
         assert rotulo in textos
-    assert resumo["A6"].value == 4  # 4 SKUs avaliados (3 fortes + 1 média)
+    assert resumo["A6"].value == 4  # 4 SKUs avaliados (3 da lista principal + 1 de outros)
     assert resumo["C6"].value == 3  # prioridades para decidir
 
 
@@ -346,7 +347,7 @@ def test_grafico_do_resumo_aponta_para_a_aba_resumo(tmp_path):
     listadas = pending_priorities(_resultado(), _sem_decisoes())
     caminho = write_packages(listadas, _serie(), tmp_path, universo=_resultado())[0]["arquivo"]
 
-    graficos = load_workbook(caminho)["Resumo"]._charts
+    graficos = load_workbook(caminho)["Resumo"]._charts  # pylint: disable=protected-access
 
     assert graficos, "o gráfico por departamento não foi criado"
     referencias = [serie.val.numRef.f for serie in graficos[0].series]

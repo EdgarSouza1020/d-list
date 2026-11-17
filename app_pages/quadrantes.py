@@ -35,7 +35,7 @@ pontos = (
             "quadrante_rotulo",
             alt.Tooltip("venda_media_mes:Q", title="Venda média/mês", format=",.0f"),
             alt.Tooltip("margem_pct:Q", title="Margem %", format=".1%"),
-            "forca_sugestao",
+            "lista",
         ],
     )
     .properties(height=420)
@@ -58,7 +58,7 @@ st.dataframe(
             "venda_media_mes",
             "margem_pct",
             "qtde_media_mes",
-            "forca_sugestao",
+            "lista",
         ]
     ],
     hide_index=True,

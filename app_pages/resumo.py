@@ -4,17 +4,17 @@ import streamlit as st
 from app.ui import fmt_int, result_or_stop, selected_banners, with_decisions
 
 st.title("Resumo da D-List")
-st.caption("O foco são as sugestões **fortes**: itens no pior quartil do subgrupo em giro e "
-           "margem, e que o mercado também confirma como fracos.")
+st.caption("O foco é a **lista principal**: itens no pior quartil do subgrupo em giro e "
+           "margem, e que o mercado não indica vender bem.")
 
 df = with_decisions(result_or_stop())
 df = df[df["bandeira"].isin(selected_banners())]
-fortes = df[df["sugerido_dlist"] & (df["forca_sugestao"] == "forte")]
+fortes = df[df["sugerido_dlist"] & (df["lista"] == "principal")]
 pendentes = fortes[fortes["decisao"].isna()]
 avaliados = df[~df["quadrante"].isin(["em_maturacao", "poucos_dados"])]
 
 with st.grid(4, gap="medium"):
-    st.metric("Prioridades (fortes)", fmt_int(len(fortes)), border=True, height="stretch")
+    st.metric("Prioridades (lista principal)", fmt_int(len(fortes)), border=True, height="stretch")
     st.metric("Aguardando decisão", fmt_int(len(pendentes)), border=True, height="stretch")
     st.metric(
         "Venda mensal em jogo",

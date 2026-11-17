@@ -7,6 +7,7 @@ st.set_page_config(page_title="D-List", page_icon=":material/inventory_2:", layo
 paginas = st.navigation(
     [
         st.Page("app_pages/resumo.py", title="Resumo", icon=":material/dashboard:", default=True),
+        st.Page("app_pages/funil.py", title="Funil", icon=":material/filter_alt:"),
         st.Page("app_pages/quadrantes.py", title="Quadrantes", icon=":material/scatter_plot:"),
         st.Page("app_pages/sugestoes.py", title="Sugestões", icon=":material/rule:"),
         st.Page("app_pages/consulta.py", title="Consulta de SKU", icon=":material/search:"),

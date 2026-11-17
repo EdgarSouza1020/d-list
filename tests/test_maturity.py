@@ -3,7 +3,18 @@ import pytest
 
 from app.maturity import EM_MATURACAO, MADURO, POUCOS_DADOS, classify_maturity
 from app.data_io import list_input_files
-from app.sales import excluded_products, filter_eligible, keep_closed_months, normalize_sales
+from app.sales import (
+    excluded_products, filter_eligible, keep_closed_months, normalize_sales,
+    remove_excluded_departments,
+)
+
+
+def test_acougue_e_flv_saem_da_analise():
+    vendas = pd.DataFrame({"departamento": ["Acougue", "Flv", "FLV", "Bazar", "Bebidas"]})
+
+    restantes = remove_excluded_departments(vendas)
+
+    assert list(restantes["departamento"]) == ["Bazar", "Bebidas"]
 
 # Hoje = 12/11/2026. O último mês fechado é outubro/2026.
 HOJE = pd.Timestamp("2026-11-12")

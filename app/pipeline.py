@@ -128,7 +128,7 @@ def run_quinzenal(recalcular: bool = True) -> dict:
     """Traz as vendas, recalcula (opcional) e gera os pacotes e os dossiês do dia."""
     fonte = fetch_source("venda")
     if recalcular:
-        from app import main as calculo  # pylint: disable=import-outside-toplevel
+        from app import analise as calculo  # pylint: disable=import-outside-toplevel
 
         log.info("Recalculando a classificação...")
         with contextlib.redirect_stdout(sys.stderr):

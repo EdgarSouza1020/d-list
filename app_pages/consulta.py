@@ -38,7 +38,7 @@ for linha in achados.itertuples():
         st.write(linha.motivo)
         if linha.sugerido_dlist:
             decisao = linha.decisao if isinstance(linha.decisao, str) else "pendente"
-            st.warning(f"Sugerido para D-List ({linha.forca_sugestao}). Decisão: {decisao}")
+            st.warning(f"Sugerido para D-List (lista: {linha.lista}). Decisão: {decisao}")
         if isinstance(linha.mercado_categoria, str):
             st.caption(
                 f"Mercado: {linha.mercado_categoria}, rank {linha.mercado_ranking} de "

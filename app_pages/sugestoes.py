@@ -12,19 +12,19 @@ df = resultado[resultado["sugerido_dlist"] & resultado["bandeira"].isin(selected
 with st.container(horizontal=True, vertical_alignment="bottom"):
     departamentos = st.multiselect("Departamento", sorted(df["departamento"].dropna().unique()))
     so_pendentes = st.toggle("Só pendentes", value=True)
-    incluir_medias = st.toggle("Incluir sugestões médias", value=False)
+    incluir_revisar = st.toggle("Incluir a lista Revisar (o mercado vende bem)", value=False)
 
-df = df[df["forca_sugestao"].isin(["forte", "media"] if incluir_medias else ["forte"])]
+df = df[df["lista"].isin(["principal", "revisar"] if incluir_revisar else ["principal"])]
 if departamentos:
     df = df[df["departamento"].isin(departamentos)]
 if so_pendentes:
     df = df[df["decisao"].isna()]
 
-df = df.sort_values(["forca_sugestao", "valor_estoque"], ascending=[True, False])
+df = df.sort_values(["lista", "valor_estoque"], ascending=[True, False])
 
 st.caption(f"{len(df)} SKUs. Clique em uma linha para ver as análises e decidir.")
 colunas = [
-    "bandeira", "cod_produto", "produto", "departamento", "subgrupo", "forca_sugestao",
+    "bandeira", "cod_produto", "produto", "departamento", "subgrupo", "lista",
     "venda_media_mes", "margem_pct", "qtde_media_mes", "valor_estoque", "mercado_ranking",
     "mercado_itens_categoria", "decisao",
 ]
@@ -34,7 +34,7 @@ evento = st.dataframe(
     on_select="rerun",
     selection_mode="multi-row",
     column_config={
-        "forca_sugestao": "Força",
+        "lista": "Lista",
         "venda_media_mes": st.column_config.NumberColumn("Venda média/mês", format="R$ %.0f"),
         "margem_pct": st.column_config.NumberColumn("Margem %", format="percent"),
         "qtde_media_mes": st.column_config.NumberColumn("Unid./mês", format="%.0f"),

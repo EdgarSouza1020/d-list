@@ -12,3 +12,4 @@ contatos.json
 *.log
 .pipeline.lock
 manifest.json
+*.pptx

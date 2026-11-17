@@ -3,7 +3,7 @@ from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
-PROJECT_ROOT = SCRIPT_DIR.resolve().parents[1]
+PROJECT_ROOT = SCRIPT_DIR.parent  # a pasta do projeto (onde está o main.py)
 
 # Em produção, a pasta de dados pode ficar fora do projeto: defina D_LIST_DATA_DIR
 DATA_DIR = Path(os.environ.get("D_LIST_DATA_DIR", PROJECT_ROOT / "data"))

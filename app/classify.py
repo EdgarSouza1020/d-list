@@ -153,19 +153,37 @@ def _motivo(linha) -> str:
     )
 
 
-def add_strength(classified: pd.DataFrame) -> pd.DataFrame:
-    """Força de cada sugestão, para decidir por onde começar a reunião.
+LISTA_PRINCIPAL, LISTA_REVISAR, LISTA_OUTROS = "principal", "revisar", "outros"
 
-    - forte: prioridade alta na Camada 2 e o mercado confirma
-    - fraca: o mercado contesta, ou a prioridade é normal e o mercado não confirma
-    - media: o resto
+
+MERCADO_CONTESTA, MERCADO_CONFIRMA, MERCADO_IGNORA = "contesta", "confirma", "ignora"
+
+
+def add_list(classified: pd.DataFrame, mercado: str = MERCADO_CONTESTA) -> pd.DataFrame:
+    """Em qual lista cada sugestão entra (coluna `lista`).
+
+    - principal: prioridade alta (pior quartil em giro e em margem) e o mercado não impede.
+      É a lista que vai para decisão.
+    - revisar: prioridade alta, mas o mercado impede (o item vende bem lá). O problema pode ser
+      nosso (preço, exposição, ruptura): vale conferir antes de decidir.
+    - outros: as demais sugestões, que não são prioridade.
+
+    `mercado` define como o mercado entra (a tela usa isso para testar a regra):
+    - "contesta" (padrão): só o mercado dizer que o item vende bem manda para "revisar";
+    - "confirma": o mercado precisa confirmar que o item é fraco (a regra rígida de antes);
+    - "ignora": o mercado não influencia.
     """
+    if mercado not in (MERCADO_CONTESTA, MERCADO_CONFIRMA, MERCADO_IGNORA):
+        raise ValueError(f"Modo de mercado desconhecido: {mercado}")
     df = classified.copy()
-    forte = (df["prioridade"] == "alta") & (df["sinal_mercado"] == "confirma")
-    fraca = (df["sinal_mercado"] == "contesta") | (
-        (df["prioridade"] != "alta") & (df["sinal_mercado"] != "confirma")
+    alta = df["prioridade"] == "alta"
+    impede = {
+        MERCADO_CONTESTA: df["sinal_mercado"] == "contesta",
+        MERCADO_CONFIRMA: df["sinal_mercado"] != "confirma",
+        MERCADO_IGNORA: pd.Series(False, index=df.index),
+    }[mercado]
+    lista = np.select(
+        [alta & ~impede, alta & impede], [LISTA_PRINCIPAL, LISTA_REVISAR], default=LISTA_OUTROS
     )
-    df["forca_sugestao"] = np.where(
-        df["sugerido_dlist"], np.select([forte, fraca], ["forte", "fraca"], default="media"), ""
-    )
+    df["lista"] = np.where(df["sugerido_dlist"], lista, "")
     return df

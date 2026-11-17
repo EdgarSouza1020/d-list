@@ -34,7 +34,7 @@ def _linha(cod, venda, bandeira="Rede Top", quadrante="d_list", subgrupo="s", ba
         "primeira_venda_historica": pd.Timestamp("2025-01-01"),
         "ultima_venda": pd.Timestamp("2026-10-01"), "inicio_avaliacao": pd.Timestamp("2025-04-01"),
         "meses_avaliados": 19, "meses_na_janela": 12, "subgrupo_venda_media": 250.0,
-        "subgrupo_qtde_media": 14.0, "subgrupo_margem_pct": 0.27, "forca_sugestao": "forte",
+        "subgrupo_qtde_media": 14.0, "subgrupo_margem_pct": 0.27, "lista": "principal",
         "prioridade": "alta",
     }
 
@@ -145,7 +145,7 @@ def test_dossie_tem_as_abas_e_destaca_o_item(tmp_path):
 def test_dossie_de_item_que_nao_foi_julgado_explica_o_motivo_em_vez_de_quebrar(tmp_path):
     resultado = _resultado()
     nao_julgado = _linha("7", 90.0, quadrante="poucos_dados")
-    nao_julgado.update(skus_no_subgrupo=np.nan, forca_sugestao="", prioridade="",
+    nao_julgado.update(skus_no_subgrupo=np.nan, lista="", prioridade="",
                        motivo="Poucos meses de venda avaliados: ainda não dá para julgar")
     resultado = pd.concat([resultado, pd.DataFrame([nao_julgado])], ignore_index=True)
     sku = resultado[resultado["cod_produto"] == "7"].iloc[0]

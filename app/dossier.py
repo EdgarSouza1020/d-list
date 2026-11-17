@@ -34,6 +34,7 @@ from app.report import free_path, pending_priorities
 DECIS = 10
 _CABECALHO = PatternFill("solid", fgColor="C0141F")
 _DESTAQUE = PatternFill("solid", fgColor="FFE699")
+_ROTULO_LISTA = {"principal": "lista principal", "revisar": "para revisar", "outros": "outros"}
 _NAO_COMPARA = ("em_maturacao", "poucos_dados", "sem_comparaveis")
 
 
@@ -344,7 +345,7 @@ def _resumo(
              "A aba \"Conferência por período\" mostra a janela, o ano corrente e os anos "
              "anteriores lado a lado."),
             ("Quadrante / sugestão", f"{ROTULOS_QUADRANTE[sku['quadrante']]} · força: "
-             f"{sku['forca_sugestao'] or 'não sugerido'} · prioridade: "
+             f"{_ROTULO_LISTA.get(sku['lista'], 'não sugerido')} · prioridade: "
              f"{sku['prioridade'] or '-'}"),
         ],
     )

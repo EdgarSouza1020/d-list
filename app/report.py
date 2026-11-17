@@ -1,7 +1,7 @@
 """Pacotes em Excel para a reunião quinzenal: as prioridades de D-LIST e o espaço para decidir.
 
-Cada arquivo tem uma aba de resumo, uma aba por bandeira (só as sugestões fortes que ainda não
-foram decididas) e um Leia-me. São gerados três tipos, um por papel:
+Cada arquivo tem uma aba de resumo, uma aba por bandeira (só as sugestões da lista principal
+que ainda não foram decididas) e um Leia-me. São gerados três tipos, um por papel:
 - diretor: visão geral de tudo, sem campos para preencher;
 - comprador: só os itens dele, com os campos do PARECER (de acordo ou discordo);
 - gerente: só os itens dele, com os pareceres dos compradores já compilados ao lado de cada
@@ -40,6 +40,7 @@ from app.evidence import (
     mes_ano,
     product_profile,
 )
+from app.classify import LISTA_PRINCIPAL
 from app.kpis import scope_kpis
 from app.sales import SEM_INFORMACAO
 
@@ -73,13 +74,13 @@ def pending_priorities(
     result: pd.DataFrame, decisions: pd.DataFrame, hoje: pd.Timestamp | None = None,
     meses_recusa: int = config.RECUSA_MESES,
 ) -> pd.DataFrame:
-    """Sugestões fortes que precisam de decisão.
+    """Sugestões da lista principal que precisam de decisão.
 
     Ficam de fora: as aprovadas e as recusadas há menos de `meses_recusa` meses (passado esse
     tempo, o item volta a ser sugerido). As adiadas voltam para a mesa.
     """
     hoje = pd.Timestamp.today() if hoje is None else pd.Timestamp(hoje)
-    fortes = result[result["sugerido_dlist"] & (result["forca_sugestao"] == "forte")]
+    fortes = result[result["sugerido_dlist"] & (result["lista"] == LISTA_PRINCIPAL)]
     colunas = ["bandeira", "cod_produto", "status"] + (
         ["decidido_em"] if "decidido_em" in decisions.columns else []
     )
@@ -349,8 +350,8 @@ def _escrever_resumo(
     ws["A1"] = "Reunião de D-LIST: compilado" + (f" · {para}" if para else "")
     ws["A1"].font = Font(bold=True, size=16)
     ws["A2"] = (
-        f"Gerado em {date.today():%d/%m/%Y}. As prioridades são as sugestões fortes ainda sem "
-        "decisão; venda, margem e estoque são os dessas prioridades."
+        f"Gerado em {date.today():%d/%m/%Y}. As prioridades são as sugestões da lista principal "
+        "ainda sem decisão; venda, margem e estoque são os dessas prioridades."
     )
     periodos = listadas["mercado_periodo"].dropna().unique() if len(listadas) else []
     ws["A3"] = "Período da pesquisa de mercado: " + (" | ".join(periodos) or "sem dado")
@@ -431,8 +432,8 @@ _COMO_USAR = {
         "gerente, que toma a decisão final.",
     ],
     PAPEL_DIRETOR: [
-        "1. Visão geral de todas as sugestões fortes ainda sem decisão, das duas bandeiras. A "
-        "primeira aba traz os indicadores e as tabelas por gerente e por comprador.",
+        "1. Visão geral de todas as sugestões da lista principal ainda sem decisão, das duas "
+        "bandeiras. A primeira aba traz os indicadores e as tabelas por gerente e por comprador.",
         "2. Os compradores dão o parecer e os gerentes decidem, cada um no seu arquivo; este é só "
         "para acompanhar.",
     ],
@@ -445,8 +446,8 @@ def _escrever_leia_me(ws: Worksheet, papel: str = PAPEL_GERENTE) -> None:
         *[(texto, False) for texto in _COMO_USAR[papel]],
         ("", False),
         ("O que significam os termos", True),
-        ("Sugestão forte: o item vende pouco e tem margem baixa comparado aos outros do "
-         "mesmo subgrupo E o mercado também vende pouco dele.", False),
+        ("Lista principal: o item está entre os que menos vendem e menos dão margem do seu "
+         "subgrupo (pior quartil nos dois) e o mercado não indica que ele vende bem.", False),
         ("Subgrupo: a família de produtos parecidos (ex.: cervejas lata). Cada item só é "
          "comparado com os da sua família e da sua bandeira.", False),
         ("Posição no mercado: lugar do item entre todos os da categoria na pesquisa de mercado "

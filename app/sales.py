@@ -22,6 +22,8 @@ MIN_BARCODE_LEN = 8
 # exceto o vale gás, que é serviço e não produto. E códigos de barras avaliados caso a caso.
 DEPARTAMENTOS_MANTIDOS = ("mercearia doce", "bazar")
 PRODUTO_IGNORADO = "vale gas"
+# Departamentos fora do escopo da D-LIST (decisão do negócio): saem logo no início.
+DEPARTAMENTOS_EXCLUIDOS = ("acougue", "flv")
 BARRAS_MANTIDAS = frozenset({"4918455"})
 
 # Nome padronizado (ja sem acento e sem simbolos) -> nome final usado no projeto
@@ -89,6 +91,12 @@ def _sem_acento(texto: pd.Series) -> pd.Series:
         texto.astype(str).str.normalize("NFKD").str.encode("ascii", "ignore").str.decode("ascii")
         .str.lower().str.strip()
     )
+
+
+def remove_excluded_departments(sales: pd.DataFrame) -> pd.DataFrame:
+    """Tira os departamentos fora do escopo (Açougue e FLV), antes de qualquer outra regra."""
+    fora = _sem_acento(sales["departamento"]).isin(DEPARTAMENTOS_EXCLUIDOS)
+    return sales[~fora].reset_index(drop=True)
 
 
 def forced_keep(sales: pd.DataFrame) -> pd.Series:

@@ -1,6 +1,7 @@
 import pandas as pd
+import pytest
 
-from app.classify import add_strength, classify_items
+from app.classify import add_list, classify_items
 from app.maturity import EM_MATURACAO, MADURO, POUCOS_DADOS
 
 
@@ -96,7 +97,7 @@ def test_item_sem_venda_na_janela_fica_no_pior_lugar():
     assert r.loc[0, "quadrante"] == "d_list"
 
 
-def test_forca_da_sugestao_combina_prioridade_e_mercado():
+def test_lista_principal_so_com_prioridade_alta_e_o_mercado_nao_vetando():
     df = pd.DataFrame(
         {
             "sugerido_dlist": [True, True, True, True, False],
@@ -105,9 +106,34 @@ def test_forca_da_sugestao_combina_prioridade_e_mercado():
         }
     )
 
-    resultado = add_strength(df)
+    resultado = add_list(df)
 
-    assert list(resultado["forca_sugestao"]) == ["forte", "media", "fraca", "fraca", ""]
+    assert list(resultado["lista"]) == ["principal", "principal", "outros", "revisar", ""]
+
+
+def test_modos_do_mercado_mudam_o_tamanho_da_lista_principal():
+    df = pd.DataFrame(
+        {
+            "sugerido_dlist": [True] * 4,
+            "prioridade": ["alta"] * 4,
+            "sinal_mercado": ["confirma", "neutro", "sem_dado", "contesta"],
+        }
+    )
+
+    padrao = list(add_list(df)["lista"])
+    rigido = list(add_list(df, "confirma")["lista"])
+    ignora = list(add_list(df, "ignora")["lista"])
+
+    assert padrao == ["principal", "principal", "principal", "revisar"]
+    assert rigido == ["principal", "revisar", "revisar", "revisar"]
+    assert ignora == ["principal"] * 4
+
+
+def test_modo_de_mercado_desconhecido_e_recusado():
+    df = pd.DataFrame({"sugerido_dlist": [True], "prioridade": ["alta"], "sinal_mercado": ["x"]})
+
+    with pytest.raises(ValueError, match="desconhecido"):
+        add_list(df, "talvez")
 
 
 def test_medias_do_subgrupo_para_comparar_com_cada_sku():
