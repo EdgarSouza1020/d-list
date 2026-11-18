@@ -8,7 +8,9 @@ from pathlib import Path
 import pandas as pd
 
 from app.classify import add_list, classify_items
-from app.config import INPUT_DIR, MARKET_PATH, OUTPUT_DIR, RESULT_PATH, SERIES_PATH
+from app.config import (
+    INPUT_DIR, MARKET_PATH, MONTHLY_PATH, NOVOS_HISTORY_PATH, OUTPUT_DIR, RESULT_PATH, SERIES_PATH,
+)
 from app.data_io import list_input_files, load_data, save_data
 from app.market import (
     attach_market_context,
@@ -23,6 +25,7 @@ from app.sales import (
     excluded_products, filter_eligible, keep_closed_months, normalize_sales,
     remove_excluded_departments,
 )
+from app.novos import base_mensal, marcar_alertas, marcar_novos, resumo_novos
 from app.stock import keep_active_products, latest_stock, stock_summary
 
 
@@ -45,6 +48,25 @@ def _salvar_excel(tabela: pd.DataFrame, caminho: Path) -> None:
         print(f"Aviso: {caminho.name} está aberto no Excel e não foi atualizado.")
 
 
+def guardar_foto_mensal(resumo: pd.DataFrame) -> None:
+    """Guarda a foto do mês do funil dos novos (rodar de novo no mesmo mês a substitui)."""
+    antigo = pd.read_parquet(NOVOS_HISTORY_PATH) if NOVOS_HISTORY_PATH.exists() else None
+    if antigo is not None:
+        antigo = antigo[~antigo["mes"].isin(resumo["mes"])]
+        resumo = pd.concat([antigo, resumo], ignore_index=True)
+    resumo.sort_values(["mes", "bandeira"]).to_parquet(NOVOS_HISTORY_PATH, index=False)
+
+
+def _salvar_apresentacao() -> None:
+    """Atualiza o PowerPoint mensal. Falha aqui não pode derrubar a análise."""
+    from app import apresentacao  # pylint: disable=import-outside-toplevel
+
+    try:
+        print(f"Apresentação: {apresentacao.gerar()}")
+    except Exception as erro:  # pylint: disable=broad-exception-caught
+        print(f"Aviso: não consegui atualizar a apresentação ({erro}).")
+
+
 def main() -> None:
     hoje = pd.Timestamp.today()
 
@@ -52,6 +74,10 @@ def main() -> None:
     print(f"Vendas carregadas: {todas['mes_ref'].min():%m/%Y} a {todas['mes_ref'].max():%m/%Y}")
 
     todas = remove_excluded_departments(todas)
+    # Entradas e saídas do sortimento: usa as vendas antes do filtro de "ativo", porque o
+    # item que saiu já está bloqueado nas lojas
+    mensal = base_mensal(filter_eligible(todas), hoje)
+    mensal.to_parquet(MONTHLY_PATH, index=False)
     # Só o que está ativo em alguma loja da bandeira: delistar é bloquear
     antes = todas["cod_produto"].nunique()
     estoque = latest_stock()
@@ -79,8 +105,11 @@ def main() -> None:
         ["bandeira", "cod_produto", "mes_ref"], as_index=False
     )[["venda", "qtde", "margem"]].sum()
     serie.to_parquet(SERIES_PATH, index=False)
+    classificacao = marcar_alertas(marcar_novos(classificacao, hoje), serie)
+    guardar_foto_mensal(resumo_novos(classificacao, hoje))
     mercado.to_parquet(MARKET_PATH, index=False)
     classificacao.to_parquet(RESULT_PATH, index=False)  # lido pela tela e pelos relatórios
+    _salvar_apresentacao()
 
     print(classificacao.groupby(["bandeira", "quadrante"]).size())
     sugeridos = classificacao[classificacao["sugerido_dlist"]]

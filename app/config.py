@@ -32,6 +32,11 @@ RESULT_PATH = OUTPUT_DIR / "classificacao.parquet"
 DECISIONS_DB = DATA_DIR / "decisoes.db"
 SERIES_PATH = OUTPUT_DIR / "serie_mensal.parquet"
 MARKET_PATH = OUTPUT_DIR / "mercado.parquet"
+MONTHLY_PATH = OUTPUT_DIR / "acompanhamento_mensal.parquet"  # entradas e saídas por mês
+# Foto mensal do funil dos itens novos. NÃO dá para recalcular o passado: faça backup.
+NOVOS_HISTORY_PATH = DATA_DIR / "historico_novos.parquet"
+TEMPLATE_PPTX = INPUT_DIR / "template_oficial.pptx"
+PPTX_PATH = OUTPUT_DIR / "acompanhamento_dlist.pptx"
 ASSETS_DIR = PROJECT_ROOT / "assets"
 
 # Nomes das lojas, para os relatórios ("007 - Bela Vista")
