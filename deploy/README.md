@@ -29,7 +29,7 @@ Teste: `mount /mnt/gestor && ls /mnt/gestor`. Use uma conta **somente leitura**:
 ## 3. Variáveis de ambiente
 | Variável | Para que serve |
 |---|---|
-| `D_LIST_DATA_DIR` | pasta de dados (input, output e a foto mensal). Padrão: `data/` do projeto |
+| `D_LIST_DATA_DIR` | pasta de dados (input e output). Padrão: `data/` do projeto |
 | `D_LIST_CIFS_MOUNT_POINT` | ponto de montagem (ex.: `/mnt/gestor`) |
 | `D_LIST_SALES_SOURCE_DIR` / `D_LIST_SALES_PATTERN` | pasta e padrão do parquet quinzenal de vendas |
 | `D_LIST_STOCK_SOURCE_DIR` / `D_LIST_STOCK_PATTERN` | pasta e padrão do parquet diário de estoque |
@@ -45,5 +45,3 @@ mais de 2 dias, registra um aviso no log.
 - Código de saída: 0 ok, 1 falha ao buscar os arquivos (o log diz qual).
 - O Qlik lê `data/output/dlist_qlik.xlsx`. Se o Excel estiver aberto em algum lugar, o script
   para com a mensagem pedindo para fechar.
-- **Backup:** faça cópia de `data/historico_novos.parquet`. É a memória mensal dos itens novos e
-  não dá para recalcular o passado.

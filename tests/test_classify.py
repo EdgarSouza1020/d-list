@@ -154,3 +154,11 @@ def test_item_com_poucos_meses_de_venda_nao_e_analisado_nem_entra_na_comparacao(
     assert not r.loc[8, "sugerido_dlist"]
     assert (r.loc[:7, "skus_no_subgrupo"] == 8).all()
     assert "Poucos meses" in r.loc[8, "motivo"]
+
+
+def test_posicao_no_subgrupo_1_e_o_melhor():
+    r = classify_items(_subgrupo_de_8())
+
+    assert list(r["posicao_venda_subgrupo"]) == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert r.loc[0, "posicao_margem_subgrupo"] == 1  # 0.40 é a maior margem
+    assert r.loc[3, "posicao_margem_subgrupo"] == 8  # 0.05 é a menor

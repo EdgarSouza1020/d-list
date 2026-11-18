@@ -14,23 +14,34 @@ a informação foi gerada). Aprovação, parecer e visões ficam por conta do Ql
 
 ## 1. O arquivo do Qlik
 
-Seis abas. A aba **`dicionario`** explica cada aba e cada coluna (um teste garante que nenhuma
-coluna fica sem explicação).
+Duas abas, ambas com a coluna `data_geracao` (a data em que o arquivo foi gerado):
 
 | Aba | Para quê |
 |---|---|
-| `lista_para_decidir` | **Para ler e filtrar no Excel.** Só os itens sugeridos (2.652), em português, cada um ao lado da mediana do seu subgrupo |
-| `dicionario` | o que é cada aba e cada coluna |
-| `skus` | Qlik: uma linha por SKU × bandeira, com a classificação de todos os itens (26 colunas) |
-| `movimento_mensal` | Qlik: SKUs que entraram e saíram por mês e o peso dos novos no faturamento, por departamento, grupo, subgrupo, comprador e gerente |
-| `funil_novos` | Qlik: a foto mensal dos itens novos, uma linha por etapa, já com a explicação de cada uma |
-| `vendas_mensais` | Qlik: venda, unidades e margem de cada SKU por mês (histórico do item) |
+| `lista_para_decidir` | **Para ler e filtrar no Excel.** Só os itens sugeridos (2.652), em português, cada um com a posição no subgrupo e ao lado da mediana do subgrupo |
+| `skus` | **Para o Qlik.** Uma linha por SKU × bandeira, com a classificação de todos os itens analisados |
 
-`skus` e `vendas_mensais` se ligam pela coluna **`chave_sku`** (`Rede Top|12345`).
+### Colunas da `lista_para_decidir`
+| Coluna | Significado |
+|---|---|
+| Lista | `1-Principal` (para decidir), `2-Revisar` (o mercado diz que vende bem, vale conferir) ou `3-Outros` |
+| Itens no subgrupo / Posição em venda / Posição em margem % | com quantos itens o produto foi comparado e a posição dele (1 = o melhor; 29 de 29 = o pior) |
+| Venda R$/mês, Unid./mês, Margem % | desempenho do item no ano móvel, cada um ao lado da **mediana do subgrupo** |
+| Mercado | "Vende bem no mercado" (top 10% da categoria), "Também é fraco no mercado", "Mercado neutro" ou "Sem dado de mercado" |
+| Lojas ativas, Estoque | em quantas lojas o item está ativo e o estoque atual (unidades e R$ a custo) |
 
-Na aba `movimento_mensal`, filtre por **`saida_confirmada`**: as saídas dos 2 últimos meses ainda
-não existem (o item só sai depois de 3 meses sem vender), então o zero ali **não** significa que
-ninguém saiu. Para o % do faturamento dos novos: `sum(venda_dos_novos) / sum(venda_total)`.
+### Colunas da `skus`
+- **Identificação:** `chave_sku` (`Rede Top|12345`), `bandeira`, `cod_produto`, `cod_barras`, `produto`,
+  `departamento`, `grupo`, `subgrupo`, `comprador`, `gerente`, `mes_referencia` (último mês fechado).
+- **Resultado:** `lista` (`principal`, `revisar`, `outros`; vazio = não sugerido), `quadrante`,
+  `prioridade` (`alta` ou `normal`, só para o D-List), `sinal_mercado`, `motivo` (texto).
+- **Itens novos:** `situacao_novo` (para quem começou a vender nos últimos 6 meses) e
+  `alerta_maturacao` (verdadeiro = ainda não analisado, mas já está entre os 25% piores do
+  subgrupo; é um aviso, não é D-LIST), `primeira_venda`.
+- **Desempenho:** `venda_media_mes`, `qtde_media_mes`, `margem_pct` e, para comparar, o
+  `skus_no_subgrupo`, as posições (`posicao_venda_subgrupo`, `posicao_margem_subgrupo`) e as
+  medianas do subgrupo (`subgrupo_venda_mediana`, `subgrupo_qtde_mediana`, `subgrupo_margem_mediana`).
+- **Estoque:** `lojas_ativas`, `estoque_total`, `valor_estoque` (a custo).
 
 ---
 
@@ -79,9 +90,6 @@ cadastro). *Alerta* = item em maturação ou com poucos dados que, desde que ent
 quartil do subgrupo em unidades e margem (precisa de 2 meses de venda e 3 itens maduros para
 comparar). **Não é sugestão de D-LIST.**
 
-**Entradas e saídas.** *Entrou* = primeira venda no mês. *Saiu* = 3 meses fechados sem vender.
-A venda dos novos é **bruta**: não desconta o que o item tirou de outros itens.
-
 ---
 
 ## 3. Dados
@@ -92,7 +100,6 @@ A venda dos novos é **bruta**: não desconta o que o item tirou de outros itens
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
 | `data/input/export.xlsx` | mercado (Nielsen) |
 | `data/output/dlist_qlik.xlsx` | **gerado**: o que o Qlik lê |
-| `data/historico_novos.parquet` | **gerado**: memória mensal do funil dos itens novos. **Faça backup:** o passado não dá para recalcular |
 
 Nada dentro de `data/` vai para o git. Em produção os parquets vêm de uma pasta de rede (CIFS):
 veja [deploy/README.md](deploy/README.md).
@@ -111,7 +118,7 @@ app/
   classify.py      camadas 1 e 2 e as listas
   market.py        camada 3: mercado
   stock.py         estoque: itens ativos e valor parado
-  novos.py         itens novos, alerta e base de entradas e saídas
+  novos.py         itens novos e alerta de maturação
   curves.py        curva ABC
   fetch.py         traz os parquets da pasta de rede do gestor
   config.py        caminhos, lojas e variáveis de ambiente
@@ -124,5 +131,5 @@ tests/             testes automáticos
 ```
 
 Os números da regra ficam em constantes no topo de cada arquivo: `maturity.py` (90 dias, reentrada
-em 6 meses, mínimo de 3 meses de avaliação), `classify.py` (25%, mínimo de 3 itens, quartil) e
-`novos.py` (janela de 6 meses, 3 meses sem venda para sair, 2 meses para alerta).
+em 6 meses, mínimo de 3 meses de avaliação), `classify.py` (25%, mínimo de 3 itens, quartil),
+`market.py` (top 10% do mercado) e `novos.py` (janela de 6 meses, 2 meses para alerta).

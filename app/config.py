@@ -25,10 +25,8 @@ LOJAS_GRUPO = tuple(sorted(BANDEIRA_DA_LOJA))
 ESTOQUE_PATH = INPUT_DIR / "fato_produto_unidade_estoque.parquet"
 MERCADO_PATH = INPUT_DIR / "export.xlsx"
 
-# Saídas. O arquivo do Qlik é o único que o gestor precisa; a foto mensal é a memória do
-# funil dos itens novos (o passado não dá para recalcular: faça backup dela).
+# Saída: o arquivo que o Qlik consome
 QLIK_PATH = OUTPUT_DIR / "dlist_qlik.xlsx"
-NOVOS_HISTORY_PATH = DATA_DIR / "historico_novos.parquet"
 
 # Arquivos que o gestor gera em uma pasta de rede (CIFS) e o script traz para o input.
 # Em produção: monte o compartilhamento (ver deploy/README.md) e defina as variáveis abaixo.

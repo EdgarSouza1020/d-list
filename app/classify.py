@@ -29,7 +29,7 @@ PERCENTIS = {
 
 COLUNAS_SUBGRUPO = [
     "skus_no_subgrupo", "subgrupo_venda_mediana", "subgrupo_qtde_mediana",
-    "subgrupo_margem_mediana",
+    "subgrupo_margem_mediana", "posicao_venda_subgrupo", "posicao_margem_subgrupo",
 ]
 
 ESTRELA = "estrela"
@@ -56,6 +56,13 @@ def _percentis(comparaveis: pd.DataFrame) -> pd.DataFrame:
         valores = comparaveis[metrica].fillna(-np.inf)
         comparaveis[coluna] = valores.groupby([comparaveis[c] for c in SUBGRUPO]).rank(pct=True)
     comparaveis["skus_no_subgrupo"] = grupo["cod_produto"].transform("size")
+    # Posição no subgrupo: 1 = o melhor, igual ao número de itens = o pior
+    for metrica, coluna in (("venda_media_mes", "posicao_venda_subgrupo"),
+                            ("margem_pct", "posicao_margem_subgrupo")):
+        valores = comparaveis[metrica].fillna(-np.inf)
+        comparaveis[coluna] = valores.groupby([comparaveis[k] for k in SUBGRUPO]).rank(
+            method="min", ascending=False
+        ).astype(int)
     # Mediana do subgrupo (o mesmo corte do quadrante), para comparar com o SKU
     comparaveis["subgrupo_venda_mediana"] = grupo["venda_media_mes"].transform("median")
     comparaveis["subgrupo_qtde_mediana"] = grupo["qtde_media_mes"].transform("median")

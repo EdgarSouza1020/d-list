@@ -1,8 +1,7 @@
 import pandas as pd
 
 from app.novos import (
-    BOA_SIT, D_LIST_SIT, EM_AVALIACAO_SIT, EM_MATURACAO_SIT, base_mensal, marcar_alertas,
-    marcar_novos, resumo_novos,
+    BOA_SIT, D_LIST_SIT, EM_AVALIACAO_SIT, EM_MATURACAO_SIT, marcar_alertas, marcar_novos,
 )
 
 HOJE = pd.Timestamp("2026-11-17")
@@ -32,19 +31,6 @@ def test_so_conta_como_novo_quem_comecou_nos_ultimos_6_meses():
     assert list(r["situacao_novo"]) == [
         EM_MATURACAO_SIT, EM_AVALIACAO_SIT, BOA_SIT, "", "", D_LIST_SIT,
     ]
-
-
-def test_resumo_conta_cada_situacao_e_o_total():
-    df = marcar_novos(pd.DataFrame([
-        _item("a", "em_maturacao", "2026-10-01"),
-        _item("b", "maduro", "2026-05-01", sugerido=True),
-        _item("c", "maduro", "2020-01-01"),
-    ]), HOJE).assign(alerta_maturacao=False)
-
-    total = resumo_novos(df, HOJE).set_index("bandeira").loc["Total"]
-
-    assert (total["sortimento"], total["novos_6m"]) == (3, 2)
-    assert total[EM_MATURACAO_SIT] == 1 and total[D_LIST_SIT] == 1
 
 
 def _subgrupo_maduro():
@@ -101,61 +87,3 @@ def test_item_maduro_nunca_recebe_alerta():
     df = marcar_novos(pd.DataFrame(_subgrupo_maduro()), HOJE)
 
     assert not marcar_alertas(df, _serie("m0", 1, 0.0))["alerta_maturacao"].any()
-
-
-def _vendas(linhas):
-    """linhas: (cod, 'AAAA-MM', venda). Dois itens ocupam o histórico para fixar o início."""
-    base = pd.DataFrame(linhas, columns=["cod_produto", "mes", "venda"])
-    return pd.DataFrame({
-        "bandeira": "Rede Top", "cod_produto": base["cod_produto"],
-        "mes_ref": pd.to_datetime(base["mes"] + "-01"), "venda": base["venda"],
-        "qtde": 1.0, "margem": base["venda"] * 0.2, "departamento": "Bazar",
-        "grupo": "g", "subgrupo": "s", "comprador": "Ana", "gerente": "Bia",
-    })
-
-
-def test_base_mensal_conta_entradas_saidas_e_venda_dos_novos():
-    meses = pd.period_range("2026-01", "2026-10", freq="M").astype(str)
-    vendas = _vendas(
-        [("estavel", m, 1000) for m in meses]                      # vende o tempo todo
-        + [("novo", m, 200) for m in meses[-3:]]                    # entra em Ago/26
-        + [("saiu", m, 300) for m in meses[:4]]                     # última venda em Abr/26
-    )
-
-    base = base_mensal(vendas, HOJE)
-    por_mes = base.groupby("mes")[["entraram", "sairam", "venda_novos", "venda_total",
-                                   "venda_perdida"]].sum()
-
-    assert por_mes.loc["2026-08-01", "entraram"] == 1
-    assert por_mes.loc["2026-08-01", "venda_novos"] == 200
-    assert por_mes.loc["2026-08-01", "venda_total"] == 1200
-    # "estavel" e "saiu" começam no primeiro mês da base: a data de entrada não é confiável
-    assert por_mes["entraram"].sum() == 1
-    assert por_mes.loc["2026-05-01", "sairam"] == 1
-    assert por_mes.loc["2026-05-01", "venda_perdida"] == 300
-    assert por_mes["sairam"].sum() == 1
-
-
-def test_saida_so_e_confirmada_apos_3_meses_sem_vender():
-    meses = pd.period_range("2026-01", "2026-10", freq="M").astype(str)
-
-    def saidas(ultimo_mes_de_venda: int) -> float:
-        vendas = _vendas(
-            [("estavel", m, 1000) for m in meses]
-            + [("parou", m, 300) for m in meses[:ultimo_mes_de_venda]]
-        )
-        return base_mensal(vendas, HOJE)["sairam"].sum()
-
-    assert saidas(7) == 1  # última venda em Jul: Ago, Set e Out sem vender, saiu
-    assert saidas(8) == 0  # última venda em Ago: só 2 meses sem vender, ainda não saiu
-
-
-def test_so_marca_como_confirmada_a_saida_de_meses_com_3_meses_de_silencio():
-    meses = pd.period_range("2026-01", "2026-10", freq="M").astype(str)
-    vendas = _vendas([("estavel", m, 1000) for m in meses])
-
-    base = base_mensal(vendas, HOJE).set_index("mes")["saida_confirmada"]
-
-    assert base.loc["2026-08-01"]       # Ago: já passaram Set e Out
-    assert not base.loc["2026-09-01"]   # Set e Out: ainda dá tempo de o item voltar a vender
-    assert not base.loc["2026-10-01"]
