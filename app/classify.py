@@ -30,6 +30,7 @@ PERCENTIS = {
 COLUNAS_SUBGRUPO = [
     "skus_no_subgrupo", "subgrupo_venda_mediana", "subgrupo_qtde_mediana",
     "subgrupo_margem_mediana", "posicao_venda_subgrupo", "posicao_margem_subgrupo",
+    "subgrupo_venda_mediana_mes", "subgrupo_qtde_mediana_mes", "subgrupo_margem_mediana_mes",
 ]
 
 ESTRELA = "estrela"
@@ -67,6 +68,11 @@ def _percentis(comparaveis: pd.DataFrame) -> pd.DataFrame:
     comparaveis["subgrupo_venda_mediana"] = grupo["venda_media_mes"].transform("median")
     comparaveis["subgrupo_qtde_mediana"] = grupo["qtde_media_mes"].transform("median")
     comparaveis["subgrupo_margem_mediana"] = grupo["margem_pct"].transform("median")
+    # Mediana (entre os itens) da mediana mensal de cada item: é o que a tela mostra
+    for item, subgrupo in (("venda_mediana_mes", "subgrupo_venda_mediana_mes"),
+                           ("qtde_mediana_mes", "subgrupo_qtde_mediana_mes"),
+                           ("margem_pct_mediana_mes", "subgrupo_margem_mediana_mes")):
+        comparaveis[subgrupo] = grupo[item].transform("median")
     return comparaveis
 
 

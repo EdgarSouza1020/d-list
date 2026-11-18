@@ -1,7 +1,8 @@
 # Deploy no servidor Linux
 
-O script é um comando só (`python main.py`), agendado pelo n8n, pelo cron ou por outro agendador.
-Ele busca os arquivos do gestor, calcula e grava `data/output/dlist_qlik.xlsx`.
+O cálculo é um comando só (`python main.py --so-calcular`), agendado pelo n8n, pelo cron ou por
+outro agendador. Ele busca os arquivos do gestor, calcula e grava `data/output/dlist_qlik.xlsx` e
+os parquets que a tela lê.
 
 ## 1. Instalação
 ```bash
@@ -40,8 +41,21 @@ e só então troca o do input (nunca deixa um arquivo pela metade). Se o arquivo
 mais de 2 dias, registra um aviso no log.
 
 ## 4. Agendamento
-- Estoque muda todo dia e as vendas a cada 15 dias: rode `python main.py` **uma vez por dia**
+- Estoque muda todo dia e as vendas a cada 15 dias: rode `python main.py --so-calcular` **uma vez por dia**
   (ou, no mínimo, a cada 15 dias, logo depois de o gestor gerar as vendas).
 - Código de saída: 0 ok, 1 falha ao buscar os arquivos (o log diz qual).
 - O Qlik lê `data/output/dlist_qlik.xlsx`. Se o Excel estiver aberto em algum lugar, o script
   para com a mensagem pedindo para fechar.
+
+## 5. A tela (Streamlit)
+```bash
+.venv/bin/streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8501
+```
+A tela lê os parquets de `data/output/` (gerados pelo cálculo) e atualiza sozinha quando o cálculo
+roda de novo.
+
+**Segurança: a tela ainda NÃO tem login.** Ela mostra margem e custo.
+- Deixe `--server.address 127.0.0.1` e publique só por um proxy reverso (nginx) com HTTPS **dentro
+  da rede interna ou VPN**. Não abra a porta para a internet nem para toda a rede.
+- Antes de liberar para o time, é preciso login (`st.login`, com o login da empresa) e uma regra
+  de quem vê o quê (comprador, gerente, diretor).

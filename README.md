@@ -1,18 +1,49 @@
 # D-LIST: base quinzenal de itens para sair do sortimento
 
-O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e gera **um arquivo
-Excel** que o Qlik consome. Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e
-**Preceiro** (atacado).
+O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e entrega o resultado de
+duas formas: **uma tela (Streamlit)** com os itens sugeridos e **um arquivo Excel** para o Qlik.
+Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (atacado).
 
 ```powershell
-.venv\Scripts\python main.py        # ~3 minutos
+.venv\Scripts\python main.py                  # calcula (~2 min) e abre a tela
+.venv\Scripts\python main.py --sem-calculo    # só abre a tela, com o último cálculo
+.venv\Scripts\python main.py --so-calcular    # só calcula (uso do servidor)
 ```
-Resultado: `data/output/dlist_qlik.xlsx`. **Toda aba tem a coluna `data_geracao`** (a data em que
-a informação foi gerada). Aprovação, parecer e visões ficam por conta do Qlik.
+
+## A tela
+
+Em cima, a lista de itens sugeridos (filtros na lateral: bandeira, lista, departamento,
+comprador e busca). **Clique em uma linha** e, embaixo, aparece o item com três abas:
+
+| Aba | O que mostra |
+|---|---|
+| **Subgrupo (nosso)** | todos os itens do subgrupo, do que mais vende ao que menos vende: posição, decil (1 melhor, 10 pior), curva ABC, venda na janela, meses com venda, medianas do item e do subgrupo, preço médio, crescimento e Price Index. O item analisado fica em amarelo; em vermelho, o que está abaixo da mediana do subgrupo |
+| **Mercado** | o ranking da categoria Scantrack: rank, decil, curva ABC, faturamento, unidades, preço médio, crescimento e se o item **está no nosso mix** (e em qual subgrupo) |
+| **Vendas mês a mês** | venda, margem % e preço médio de cada mês |
+
+Posição e decil seguem a **venda média por mês** (a mesma usada no quadrante); as medianas são
+para referência. **Price Index** = nosso preço médio ÷ preço médio do mercado (100 = igual).
+
+**Períodos** (também descritos no topo da tela):
+- **Dados internos:** ano móvel = os últimos 12 meses fechados (hoje, nov/2025 a out/2026).
+  *Var. % da nossa venda* compara esse ano móvel com os 12 meses anteriores.
+- **Mercado:** o valor da coluna `Periods` da base do Scantrack (hoje, "últimas 52 semanas, até a
+  semana 45 (08/11/26)"). *Var. % do mercado* compara com o mesmo período do ano anterior. Os dois
+  períodos não terminam no mesmo dia (o nosso fecha no fim do mês).
+- **Mediana do subgrupo:** é a mediana da coluna "Mediana venda/mês" entre os itens listados na
+  tabela (no Excel, `=MEDIANA(coluna)`). Há um botão para baixar a tabela e conferir.
+
+> **Segurança:** a tela ainda **não tem login**. Rode-a só no seu computador ou numa rede
+> interna/VPN, nunca exposta. Veja o [deploy/README.md](deploy/README.md).
+
+## O arquivo do Qlik
+
+`data/output/dlist_qlik.xlsx`. **Toda aba tem a coluna `data_geracao`** (a data em que a
+informação foi gerada).
 
 ---
 
-## 1. O arquivo do Qlik
+### As abas
 
 Duas abas, ambas com a coluna `data_geracao` (a data em que o arquivo foi gerado):
 
@@ -21,7 +52,7 @@ Duas abas, ambas com a coluna `data_geracao` (a data em que o arquivo foi gerado
 | `lista_para_decidir` | **Para ler e filtrar no Excel.** Só os itens sugeridos (2.652), em português, cada um com a posição no subgrupo e ao lado da mediana do subgrupo |
 | `skus` | **Para o Qlik.** Uma linha por SKU × bandeira, com a classificação de todos os itens analisados |
 
-### Colunas da `lista_para_decidir`
+#### Colunas da `lista_para_decidir`
 | Coluna | Significado |
 |---|---|
 | Lista | `1-Principal` (para decidir), `2-Revisar` (o mercado diz que vende bem, vale conferir) ou `3-Outros` |
@@ -30,7 +61,7 @@ Duas abas, ambas com a coluna `data_geracao` (a data em que o arquivo foi gerado
 | Mercado | "Vende bem no mercado" (top 10% da categoria), "Também é fraco no mercado", "Mercado neutro" ou "Sem dado de mercado" |
 | Lojas ativas, Estoque | em quantas lojas o item está ativo e o estoque atual (unidades e R$ a custo) |
 
-### Colunas da `skus`
+#### Colunas da `skus`
 - **Identificação:** `chave_sku` (`Rede Top|12345`), `bandeira`, `cod_produto`, `cod_barras`, `produto`,
   `departamento`, `grupo`, `subgrupo`, `comprador`, `gerente`, `mes_referencia` (último mês fechado).
 - **Resultado:** `lista` (`principal`, `revisar`, `outros`; vazio = não sugerido), `quadrante`,
@@ -42,6 +73,8 @@ Duas abas, ambas com a coluna `data_geracao` (a data em que o arquivo foi gerado
   `skus_no_subgrupo`, as posições (`posicao_venda_subgrupo`, `posicao_margem_subgrupo`) e as
   medianas do subgrupo (`subgrupo_venda_mediana`, `subgrupo_qtde_mediana`, `subgrupo_margem_mediana`).
 - **Estoque:** `lojas_ativas`, `estoque_total`, `valor_estoque` (a custo).
+
+---
 
 ---
 
@@ -100,6 +133,7 @@ comparar). **Não é sugestão de D-LIST.**
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
 | `data/input/export.xlsx` | mercado (Nielsen) |
 | `data/output/dlist_qlik.xlsx` | **gerado**: o que o Qlik lê |
+| `data/output/*.parquet` | **gerado**: o que a tela lê (classificação, vendas mensais e mercado) |
 
 Nada dentro de `data/` vai para o git. Em produção os parquets vêm de uma pasta de rede (CIFS):
 veja [deploy/README.md](deploy/README.md).
@@ -109,7 +143,8 @@ veja [deploy/README.md](deploy/README.md).
 ## 4. Código
 
 ```
-main.py            ponto de entrada (busca os arquivos do gestor e roda a análise)
+main.py            ponto de entrada (busca os arquivos do gestor, roda a análise e abre a tela)
+streamlit_app.py   a tela
 app/
   analise.py       a análise completa e a gravação do Excel do Qlik
   sales.py         elegibilidade e limpeza das vendas
@@ -118,6 +153,8 @@ app/
   classify.py      camadas 1 e 2 e as listas
   market.py        camada 3: mercado
   stock.py         estoque: itens ativos e valor parado
+  dossie.py        as tabelas de um item (subgrupo, mercado, meses)
+  formato.py       números no padrão brasileiro e cores da tela
   novos.py         itens novos e alerta de maturação
   curves.py        curva ABC
   fetch.py         traz os parquets da pasta de rede do gestor
@@ -127,7 +164,7 @@ tests/             testes automáticos
 
 ```powershell
 .venv\Scripts\python -m pytest -q
-.venv\Scripts\python -m pylint app tests main.py
+.venv\Scripts\python -m pylint app tests main.py streamlit_app.py
 ```
 
 Os números da regra ficam em constantes no topo de cada arquivo: `maturity.py` (90 dias, reentrada

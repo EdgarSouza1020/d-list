@@ -19,6 +19,9 @@ def _metricas(vendas, margens, cash=None, unidades=None, subgrupo="s", bandeira=
             "margem_pct": margens,
             "margem_cash_media_mes": cash or [v * 0.2 for v in vendas],
             "qtde_media_mes": unidades or [v / 10 for v in vendas],
+            "venda_mediana_mes": vendas,
+            "qtde_mediana_mes": unidades or [v / 10 for v in vendas],
+            "margem_pct_mediana_mes": margens,
         }
     )
 
@@ -162,3 +165,10 @@ def test_posicao_no_subgrupo_1_e_o_melhor():
     assert list(r["posicao_venda_subgrupo"]) == [1, 2, 3, 4, 5, 6, 7, 8]
     assert r.loc[0, "posicao_margem_subgrupo"] == 1  # 0.40 é a maior margem
     assert r.loc[3, "posicao_margem_subgrupo"] == 8  # 0.05 é a menor
+
+
+def test_mediana_do_subgrupo_das_medianas_mensais_dos_itens():
+    r = classify_items(_subgrupo_de_8())
+
+    assert r.loc[0, "subgrupo_venda_mediana_mes"] == 65
+    assert r.loc[0, "subgrupo_qtde_mediana_mes"] == 6.5

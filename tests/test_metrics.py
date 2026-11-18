@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from app.maturity import EM_MATURACAO, classify_maturity
-from app.metrics import compute_metrics
+from app.metrics import compute_metrics, variacao_anual
 
 HOJE = pd.Timestamp("2026-11-13")  # último mês fechado: outubro/2026
 # Vendas contínuas de jan/2025 a out/2026: a avaliação começa em abr/2025, antes da janela
@@ -70,3 +70,30 @@ def test_item_em_maturacao_aparece_sem_metricas():
 
     assert m.loc["novo", "estado"] == EM_MATURACAO
     assert m.loc["novo", "venda"] == 0
+
+
+def test_mediana_mensal_ignora_um_mes_atipico():
+    # 11 meses de 100 e um mês de 10.000: a média dispara, a mediana não
+    atipico = _vendas("x", CONTINUAS[-12:-1])
+    pico = _vendas("x", [CONTINUAS[-1]], venda=10000.0, qtde=1000.0, margem=2000.0)
+    m = _metricas(atipico, pico)
+
+    assert m.loc["x", "venda_media_mes"] > 900
+    assert m.loc["x", "venda_mediana_mes"] == pytest.approx(100.0)
+    assert m.loc["x", "qtde_mediana_mes"] == pytest.approx(10.0)
+    assert m.loc["x", "margem_pct_mediana_mes"] == pytest.approx(0.20)
+
+
+def test_variacao_do_ano_movel_contra_o_ano_anterior():
+    # Ano anterior (nov/24 a out/25): 12 x 100. Ano móvel (nov/25 a out/26): 12 x 150
+    meses = [f"2024-{m:02d}" for m in (11, 12)] + [f"2025-{m:02d}" for m in range(1, 11)]
+    antigo = _vendas("x", meses, venda=100.0)
+    atual = _vendas("x", CONTINUAS[-12:], venda=150.0)
+    novo = _vendas("n", CONTINUAS[-3:], venda=50.0)  # sem ano anterior: variação vazia
+
+    r = variacao_anual(pd.concat([antigo, atual, novo]), HOJE).set_index("cod_produto")
+
+    assert r.loc["x", "venda_ano_movel"] == 1800.0
+    assert r.loc["x", "venda_ano_anterior"] == 1200.0
+    assert r.loc["x", "var_venda_pct"] == pytest.approx(0.5)
+    assert pd.isna(r.loc["n", "var_venda_pct"])

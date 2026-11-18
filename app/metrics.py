@@ -26,7 +26,8 @@ def compute_metrics(
     as_of: pd.Timestamp,
     window_months: int = WINDOW_MONTHS,
 ) -> pd.DataFrame:
-    """Uma linha por SKU e bandeira com venda, margem e quantidade médias por mês vendido.
+    """Uma linha por SKU e bandeira com venda, margem e quantidade médias (e medianas) por mês
+    vendido.
 
     Só entram os SKUs que venderam dentro da janela (ou no mês em andamento): quem parou de
     vender há mais tempo já saiu do sortimento e não deve ser comparado com os demais.
@@ -45,18 +46,26 @@ def compute_metrics(
         (mes >= inicio_janela) & (fechados["mes_ref"] >= fechados["inicio_avaliacao"])
         & (fechados["qtde"] > 0)
     )
-    janela = fechados[avaliado]
+    janela = fechados[avaliado].assign(
+        margem_pct_mes=lambda d: d["margem"] / d["venda"].where(d["venda"] > 0)
+    )
 
     agregado = janela.groupby(CHAVE).agg(
         venda=("venda", "sum"),
         qtde=("qtde", "sum"),
         margem=("margem", "sum"),
         meses_com_venda=("mes_ref", "nunique"),
+        venda_mediana_mes=("venda", "median"),
+        qtde_mediana_mes=("qtde", "median"),
+        margem_pct_mediana_mes=("margem_pct_mes", "median"),
     ).reset_index()
 
     resultado = maturity.merge(descricao, on=CHAVE).merge(agregado, on=CHAVE, how="left")
     resultado[["venda", "qtde", "margem", "meses_com_venda"]] = resultado[
         ["venda", "qtde", "margem", "meses_com_venda"]
+    ].fillna(0)
+    resultado[["venda_mediana_mes", "qtde_mediana_mes"]] = resultado[
+        ["venda_mediana_mes", "qtde_mediana_mes"]
     ].fillna(0)
 
     vendeu_na_janela = resultado["ultima_venda"] >= _first_day(inicio_janela)
@@ -72,6 +81,28 @@ def compute_metrics(
     inicio_aval = _month_index(resultado["inicio_avaliacao"]).clip(lower=inicio_janela)
     resultado["meses_na_janela"] = (ultimo_fechado - inicio_aval + 1).clip(lower=0)
     return resultado.reset_index(drop=True)
+
+
+def variacao_anual(vendas_mensais: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
+    """Venda do ano móvel (últimos 12 meses fechados) contra os 12 meses anteriores, por SKU.
+
+    `vendas_mensais` tem uma linha por bandeira, produto e mês (só meses fechados). Só contam
+    meses com venda líquida. Sem venda no ano anterior (item novo), a variação fica vazia.
+    """
+    ultimo = pd.Timestamp(as_of).year * 12 + pd.Timestamp(as_of).month - 1
+    com_venda = vendas_mensais[vendas_mensais["qtde"] > 0]
+    mes = _month_index(com_venda["mes_ref"])
+    atual = com_venda[(mes > ultimo - WINDOW_MONTHS) & (mes <= ultimo)]
+    anterior = com_venda[(mes > ultimo - 2 * WINDOW_MONTHS) & (mes <= ultimo - WINDOW_MONTHS)]
+    resultado = pd.concat(
+        [atual.groupby(CHAVE)["venda"].sum().rename("venda_ano_movel"),
+         anterior.groupby(CHAVE)["venda"].sum().rename("venda_ano_anterior")], axis=1
+    ).fillna(0)
+    resultado["var_venda_pct"] = (
+        resultado["venda_ano_movel"] / resultado["venda_ano_anterior"].where(
+            resultado["venda_ano_anterior"] > 0) - 1
+    )
+    return resultado.reset_index()
 
 
 def _first_day(month_index: int) -> pd.Timestamp:

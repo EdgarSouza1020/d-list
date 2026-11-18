@@ -25,8 +25,11 @@ LOJAS_GRUPO = tuple(sorted(BANDEIRA_DA_LOJA))
 ESTOQUE_PATH = INPUT_DIR / "fato_produto_unidade_estoque.parquet"
 MERCADO_PATH = INPUT_DIR / "export.xlsx"
 
-# Saída: o arquivo que o Qlik consome
+# Saídas: o arquivo que o Qlik consome e os parquets que a tela lê
 QLIK_PATH = OUTPUT_DIR / "dlist_qlik.xlsx"
+RESULT_PATH = OUTPUT_DIR / "classificacao.parquet"
+SERIES_PATH = OUTPUT_DIR / "serie_mensal.parquet"
+MARKET_PATH = OUTPUT_DIR / "mercado.parquet"
 
 # Arquivos que o gestor gera em uma pasta de rede (CIFS) e o script traz para o input.
 # Em produção: monte o compartilhamento (ver deploy/README.md) e defina as variáveis abaixo.

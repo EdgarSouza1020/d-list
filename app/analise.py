@@ -2,12 +2,15 @@
 
 Roda por `python main.py` e leva cerca de 2 minutos. O resultado é UM Excel
 (`data/output/dlist_qlik.xlsx`) com tabelas planas; toda aba traz a coluna `data_geracao`.
+Também grava os parquets que a tela (streamlit_app.py) lê.
 """
 
 import pandas as pd
 
 from app.classify import add_list, classify_items
-from app.config import INPUT_DIR, MERCADO_PATH, QLIK_PATH
+from app.config import (
+    INPUT_DIR, MARKET_PATH, MERCADO_PATH, QLIK_PATH, RESULT_PATH, SERIES_PATH,
+)
 from app.data_io import list_input_files, load_data
 from app.market import (
     attach_market_context,
@@ -17,7 +20,7 @@ from app.market import (
     rank_in_category,
 )
 from app.maturity import classify_maturity
-from app.metrics import compute_metrics
+from app.metrics import compute_metrics, variacao_anual
 from app.novos import marcar_alertas, marcar_novos
 from app.sales import (
     filter_eligible, keep_closed_months, normalize_sales, remove_excluded_departments,
@@ -139,10 +142,17 @@ def main() -> None:
         ["bandeira", "cod_produto", "mes_ref"], as_index=False
     )[["venda", "qtde", "margem"]].sum()
     classificacao = marcar_alertas(marcar_novos(classificacao, hoje), vendas_mensais)
+    classificacao = classificacao.merge(
+        variacao_anual(vendas_mensais, hoje), on=["bandeira", "cod_produto"], how="left"
+    )
 
     classificacao.insert(0, "chave_sku", _chave_sku(classificacao))
     classificacao.insert(1, "mes_referencia", pd.Timestamp(hoje).normalize().replace(day=1)
                          - pd.DateOffset(months=1))
+    # O que a tela lê (e que o Excel do Qlik resume)
+    vendas_mensais.to_parquet(SERIES_PATH, index=False)
+    mercado.to_parquet(MARKET_PATH, index=False)
+    classificacao.to_parquet(RESULT_PATH, index=False)
     gravar_arquivo_qlik(
         {"lista_para_decidir": lista_legivel(classificacao), "skus": classificacao[SKU_COLUNAS]},
         hoje,
