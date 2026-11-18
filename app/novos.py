@@ -4,7 +4,7 @@ Três coisas, todas calculadas a partir das vendas (sem cadastro):
 
 - `situacao_novos`: o que aconteceu com os itens que começaram a vender nos últimos 6 meses
   (em maturação, em avaliação, bons ou sugeridos para a D-LIST);
-- `alertas_maturacao`: item que ainda não pode ser julgado, mas já vende abaixo do esperado.
+- `alertas_maturacao`: item que ainda não pode ser analisado, mas já vende abaixo do esperado.
   É um alerta, nunca uma sugestão de D-LIST;
 - `base_mensal`: por mês, quantos SKUs entraram e saíram e quanto isso pesou no faturamento,
   com os atributos para quebrar por departamento, subgrupo, comprador e gerente.
@@ -75,7 +75,7 @@ def _ritmo_dos_novos(serie: pd.DataFrame, primeira_venda: pd.DataFrame) -> pd.Da
 
 def marcar_alertas(classificacao: pd.DataFrame, serie: pd.DataFrame) -> pd.DataFrame:
     """Acrescenta `alerta_maturacao` e `alerta_motivo` aos itens que ainda não podem ser
-    julgados (em maturação ou com poucos meses).
+    analisados (em maturação ou com poucos meses).
 
     O item entra em alerta se, desde que começou a vender, está no pior quartil do subgrupo
     em unidades por mês E em margem % (a mesma régua da prioridade alta), comparado com os
@@ -83,8 +83,8 @@ def marcar_alertas(classificacao: pd.DataFrame, serie: pd.DataFrame) -> pd.DataF
     `MIN_COMPARAVEIS` itens maduros para comparar.
     """
     df = classificacao.copy()
-    ainda_nao_julgado = df["estado"].isin([EM_MATURACAO, POUCOS_DADOS])
-    ritmo = _ritmo_dos_novos(serie, df.loc[ainda_nao_julgado, CHAVE + ["primeira_venda"]])
+    ainda_nao_analisado = df["estado"].isin([EM_MATURACAO, POUCOS_DADOS])
+    ritmo = _ritmo_dos_novos(serie, df.loc[ainda_nao_analisado, CHAVE + ["primeira_venda"]])
     df = df.merge(ritmo, on=CHAVE, how="left")
 
     maduros = df[df["estado"] == MADURO].groupby(SUBGRUPO)
@@ -100,7 +100,7 @@ def marcar_alertas(classificacao: pd.DataFrame, serie: pd.DataFrame) -> pd.DataF
     qtde_baixa = df["ritmo_qtde_mes"] <= df["ref_qtde_p25"]
     margem_baixa = df["ritmo_margem_pct"].isna() | (df["ritmo_margem_pct"] <= df["ref_margem_p25"])
     df["alerta_maturacao"] = (
-        ainda_nao_julgado
+        ainda_nao_analisado
         & (df["ritmo_meses"] >= MIN_MESES_ALERTA)
         & (df["ref_itens"] >= MIN_COMPARAVEIS)
         & qtde_baixa
@@ -175,7 +175,8 @@ def base_mensal(  # pylint: disable=too-many-locals
     - `venda_novos`: venda do mês dos SKUs que entraram nos últimos 6 meses;
     - `venda_perdida`: venda mensal que os SKUs que saíram faziam (média dos 12 meses até a
       saída). Conta no mês da saída;
-    - `venda_total`: venda do mês.
+    - `venda_total`: venda do mês;
+    - `saida_confirmada`: se as saídas daquele mês já podem ser contadas.
 
     Use as vendas SEM o filtro de "ativo em loja": o item que saiu já está bloqueado e não
     aparece nesse filtro.
@@ -232,42 +233,9 @@ def base_mensal(  # pylint: disable=too-many-locals
         if medida not in tudo:
             tudo[medida] = 0.0
     resultado = tudo.groupby(["mes", *chave_atributos], as_index=False)[medidas].sum()
-    return resultado[resultado["mes"] <= ultimo_fechado].reset_index(drop=True)
-
-
-def mes_saidas_confirmadas(mes: pd.Timestamp) -> pd.Timestamp:
-    """Último mês com saídas já confirmadas. O item só é dado como saído depois de
-    `MESES_SEM_VENDA_SAIDA` meses fechados sem vender, então as saídas dos meses mais
-    recentes ainda não existem."""
-    return pd.Timestamp(mes) - pd.DateOffset(months=MESES_SEM_VENDA_SAIDA)
-
-
-def quebra(base: pd.DataFrame, mes: pd.Timestamp, por: str | None = None) -> pd.DataFrame:
-    """Entradas e venda dos novos no `mes`, e saídas e venda perdida no último mês com saída
-    confirmada, na rede toda ou quebradas por `por` (departamento, comprador...)."""
-    entradas = acompanhamento(base, mes, por)
-    saidas = acompanhamento(base, mes_saidas_confirmadas(mes), por)
-    chave = entradas.columns[0]
-    saidas = saidas[[chave, "sairam", "venda_perdida"]]
-    resultado = entradas.drop(columns=["sairam", "venda_perdida"]).merge(
-        saidas, on=chave, how="outer"
-    ).fillna(0)
-    return resultado.sort_values("venda_total", ascending=False).reset_index(drop=True)
-
-
-def acompanhamento(
-    base: pd.DataFrame, mes: pd.Timestamp, por: str | None = None
-) -> pd.DataFrame:
-    """Os números do mês (e o % do faturamento que os itens novos representam), na rede toda
-    ou quebrados por um atributo (`bandeira`, `departamento`, `subgrupo`, `comprador`...)."""
-    dados = base[base["mes"] == pd.Timestamp(mes)]
-    if por is None:
-        dados = dados.assign(total="Total")
-        por = "total"
-    soma = dados.groupby(por, as_index=False)[
-        ["entraram", "sairam", "venda_novos", "venda_perdida", "venda_total"]
-    ].sum()
-    soma["pct_venda_novos"] = soma["venda_novos"] / soma["venda_total"].where(
-        soma["venda_total"] > 0
-    )
-    return soma.sort_values("venda_total", ascending=False).reset_index(drop=True)
+    resultado = resultado[resultado["mes"] <= ultimo_fechado].reset_index(drop=True)
+    # Nos últimos meses as saídas ainda não existem (faltam meses para confirmar): quem
+    # consome precisa saber que o zero ali não quer dizer "ninguém saiu".
+    ultimo_confirmado = ultimo_fechado - pd.DateOffset(months=MESES_SEM_VENDA_SAIDA - 1)
+    resultado["saida_confirmada"] = resultado["mes"] <= ultimo_confirmado
+    return resultado

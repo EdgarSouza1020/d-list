@@ -1,6 +1,6 @@
 import pandas as pd
 
-from app.stock import keep_active_products, stock_summary
+from app.stock import keep_active_products, read_stock, stock_summary
 
 # 007 e 009 são Rede Top; 015 é Preceiro
 _ESTOQUE = pd.DataFrame(
@@ -67,3 +67,17 @@ def test_stock_summary_produto_ativo_sem_estoque_aparece_com_zero():
     r = stock_summary(estoque).iloc[0]
 
     assert r["lojas_ativas"] == 1 and r["valor_estoque"] == 0
+
+
+def test_read_stock_padroniza_colunas_converte_a_data_e_mantem_so_lojas_do_grupo(tmp_path):
+    bruto = pd.DataFrame({
+        "%IdProduto": ["1", "2"], "IdUnidade": ["007", "999"], "Status": ["Ativo", "Ativo"],
+        "data": [46338, 46338],
+    })
+    caminho = tmp_path / "estoque.parquet"
+    bruto.to_parquet(caminho)
+
+    r = read_stock(caminho)
+
+    assert list(r["idproduto"]) == ["1"]
+    assert r.loc[0, "data"] == pd.Timestamp("2026-11-12")

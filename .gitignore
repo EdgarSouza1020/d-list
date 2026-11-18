@@ -1,15 +1,11 @@
-.env
-*.xlsx
-*.parquet
-*.parquet
 .venv
 __pycache__/
-*.egg-info/
 .pytest_cache/
-*.db
-*.jpg
-contatos.json
+.env
 *.log
-.pipeline.lock
-manifest.json
-*.pptx
+# dados: nada de dentro de data/ vai para o git (só as pastas, com .gitkeep)
+data/**
+!data/input/
+!data/output/
+!data/input/.gitkeep
+!data/output/.gitkeep

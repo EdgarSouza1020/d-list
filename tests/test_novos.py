@@ -1,9 +1,8 @@
 import pandas as pd
-import pytest
 
 from app.novos import (
     BOA_SIT, D_LIST_SIT, EM_AVALIACAO_SIT, EM_MATURACAO_SIT, base_mensal, marcar_alertas,
-    marcar_novos, mes_saidas_confirmadas, quebra, resumo_novos,
+    marcar_novos, resumo_novos,
 )
 
 HOJE = pd.Timestamp("2026-11-17")
@@ -151,19 +150,12 @@ def test_saida_so_e_confirmada_apos_3_meses_sem_vender():
     assert saidas(8) == 0  # última venda em Ago: só 2 meses sem vender, ainda não saiu
 
 
-def test_quebra_junta_entradas_do_mes_e_saidas_do_mes_confirmado():
-    base = pd.DataFrame({
-        "mes": pd.to_datetime(["2026-10-01", "2026-07-01"]), "bandeira": "Rede Top",
-        "departamento": "Bazar", "grupo": "g", "subgrupo": "s", "comprador": "Ana",
-        "gerente": "Bia", "entraram": [5, 0], "sairam": [0, 7], "venda_novos": [50.0, 0.0],
-        "venda_perdida": [0.0, 70.0], "venda_total": [500.0, 400.0],
-    })
+def test_so_marca_como_confirmada_a_saida_de_meses_com_3_meses_de_silencio():
+    meses = pd.period_range("2026-01", "2026-10", freq="M").astype(str)
+    vendas = _vendas([("estavel", m, 1000) for m in meses])
 
-    r = quebra(base, pd.Timestamp("2026-10-01"), "departamento").iloc[0]
+    base = base_mensal(vendas, HOJE).set_index("mes")["saida_confirmada"]
 
-    assert (r["entraram"], r["sairam"], r["venda_perdida"]) == (5, 7, 70.0)
-    assert r["pct_venda_novos"] == pytest.approx(0.1)
-
-
-def test_saidas_confirmadas_ficam_3_meses_para_tras():
-    assert mes_saidas_confirmadas(pd.Timestamp("2026-10-01")) == pd.Timestamp("2026-07-01")
+    assert base.loc["2026-08-01"]       # Ago: já passaram Set e Out
+    assert not base.loc["2026-09-01"]   # Set e Out: ainda dá tempo de o item voltar a vender
+    assert not base.loc["2026-10-01"]

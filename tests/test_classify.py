@@ -136,16 +136,15 @@ def test_modo_de_mercado_desconhecido_e_recusado():
         add_list(df, "talvez")
 
 
-def test_medias_do_subgrupo_para_comparar_com_cada_sku():
+def test_medianas_do_subgrupo_para_comparar_com_cada_sku():
     r = classify_items(_subgrupo_de_8())
 
-    assert r.loc[0, "subgrupo_venda_media"] == 65  # média de 100..30
-    assert r.loc[0, "subgrupo_qtde_media"] == 6.25
-    # margem ponderada: soma do cash (268) sobre soma das vendas (520)
-    assert abs(r.loc[0, "subgrupo_margem_pct"] - 268 / 520) < 1e-9
+    assert r.loc[0, "subgrupo_venda_mediana"] == 65  # mediana de 100..30
+    assert r.loc[0, "subgrupo_qtde_mediana"] == 6.5
+    assert abs(r.loc[0, "subgrupo_margem_mediana"] - 0.20) < 1e-9
 
 
-def test_item_com_poucos_meses_de_venda_nao_e_julgado_nem_entra_na_comparacao():
+def test_item_com_poucos_meses_de_venda_nao_e_analisado_nem_entra_na_comparacao():
     base = _subgrupo_de_8()
     novo = _metricas([1], [0.01], estado=POUCOS_DADOS, subgrupo="s")
     novo["cod_produto"] = "novo"

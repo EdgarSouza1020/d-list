@@ -28,7 +28,8 @@ PERCENTIS = {
 }
 
 COLUNAS_SUBGRUPO = [
-    "skus_no_subgrupo", "subgrupo_venda_media", "subgrupo_qtde_media", "subgrupo_margem_pct",
+    "skus_no_subgrupo", "subgrupo_venda_mediana", "subgrupo_qtde_mediana",
+    "subgrupo_margem_mediana",
 ]
 
 ESTRELA = "estrela"
@@ -55,12 +56,10 @@ def _percentis(comparaveis: pd.DataFrame) -> pd.DataFrame:
         valores = comparaveis[metrica].fillna(-np.inf)
         comparaveis[coluna] = valores.groupby([comparaveis[c] for c in SUBGRUPO]).rank(pct=True)
     comparaveis["skus_no_subgrupo"] = grupo["cod_produto"].transform("size")
-    # Médias do subgrupo, para comparar com o SKU. A margem é ponderada pela venda.
-    comparaveis["subgrupo_venda_media"] = grupo["venda_media_mes"].transform("mean")
-    comparaveis["subgrupo_qtde_media"] = grupo["qtde_media_mes"].transform("mean")
-    margem_total = grupo["margem_cash_media_mes"].transform("sum")
-    venda_total = grupo["venda_media_mes"].transform("sum")
-    comparaveis["subgrupo_margem_pct"] = margem_total / venda_total.where(venda_total > 0)
+    # Mediana do subgrupo (o mesmo corte do quadrante), para comparar com o SKU
+    comparaveis["subgrupo_venda_mediana"] = grupo["venda_media_mes"].transform("median")
+    comparaveis["subgrupo_qtde_mediana"] = grupo["qtde_media_mes"].transform("median")
+    comparaveis["subgrupo_margem_mediana"] = grupo["margem_pct"].transform("median")
     return comparaveis
 
 
@@ -77,7 +76,7 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     - Camada 2: entre os D-LIST, prioridade "alta" para quem está no pior quartil (ou pior
       terço, em subgrupo pequeno) de Unidades e de Margem % ao mesmo tempo (giro baixo e
       margem baixa não se compensam). Margem cash não entra: ela já cai junto com o giro.
-    - SKU em maturação ou com poucos meses avaliados (menos de 3) não é julgado nem entra na
+    - SKU em maturação ou com poucos meses avaliados (menos de 3) não é analisado nem entra na
       comparação: ainda não há histórico suficiente.
     - Subgrupo com menos de 3 SKUs avaliáveis não tem comparação: vira `sem_comparaveis`.
     - O limite por subgrupo (25%, e sempre ficam 3) decide quantos viram sugestão.
@@ -142,7 +141,7 @@ def _motivo(linha) -> str:
     if linha.quadrante == EM_MATURACAO:
         return "Produto novo: ainda não completou o período de maturação"
     if linha.quadrante == POUCOS_DADOS:
-        return "Poucos meses de venda avaliados: ainda não dá para julgar o desempenho"
+        return "Poucos meses de venda avaliados: ainda não dá para analisar o desempenho"
     if linha.quadrante == SEM_COMPARAVEIS:
         return "Subgrupo com poucos itens: não há com quem comparar"
     margem = "sem margem" if pd.isna(linha.margem_pct) else f"margem de {linha.margem_pct:.1%}"

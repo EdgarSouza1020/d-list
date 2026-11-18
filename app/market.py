@@ -111,18 +111,25 @@ def suggest_additions(
     return ranked[na_categoria & tem_codigo & nao_temos].sort_values("ranking").head(top_n)
 
 
+# Contesta só quem está entre os 10% que mais vendem da categoria no mercado. A base do mercado
+# tem centenas de itens por categoria (muitos minúsculos) e os nossos itens são quase todos da
+# "cabeça" dela: com o corte antigo (curva A ou 1º quartil) 77% dos nossos itens contestavam.
+MERCADO_TOPO = 0.10
+
+
 def market_signal(classified: pd.DataFrame) -> pd.DataFrame:
     """Camada 3: o que o mercado diz sobre cada item (coluna `sinal_mercado`).
 
     - confirma: curva C e na metade de baixo do ranking da categoria (o problema não é só nosso)
-    - contesta: curva A ou no primeiro quartil (o item é relevante fora da nossa rede)
+    - contesta: entre os 10% que mais vendem da categoria (o item é forte fora da nossa rede)
     - neutro: fica no meio
     - sem_dado: o código de barras não aparece no mercado
     """
     df = classified.copy()
     sem_dado = df["mercado_curva"].isna()
     confirma = (df["mercado_curva"] == "C") & (df["mercado_quartil"] >= 3)
-    contesta = (df["mercado_curva"] == "A") | (df["mercado_quartil"] == 1)
+    posicao = df["mercado_ranking"] / df["mercado_itens_categoria"]
+    contesta = posicao <= MERCADO_TOPO
     df["sinal_mercado"] = np.select(
         [sem_dado, confirma, contesta], ["sem_dado", "confirma", "contesta"], default="neutro"
     )

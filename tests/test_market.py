@@ -171,13 +171,15 @@ def test_sinal_do_mercado_confirma_contesta_ou_fica_neutro():
         {
             "mercado_curva": ["C", "C", "A", "B", None],
             "mercado_quartil": [4, 1, 1, 2, None],
+            "mercado_ranking": [90, 5, 10, 20, None],
+            "mercado_itens_categoria": [100, 100, 100, 100, None],
         }
     )
 
     resultado = market_signal(df)
 
     assert list(resultado["sinal_mercado"]) == [
-        "confirma", "contesta", "contesta", "neutro", "sem_dado",
+        "confirma", "contesta", "contesta", "neutro", "sem_dado",  # 10º de 100 ainda é topo
     ]
 
 

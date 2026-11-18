@@ -9,12 +9,20 @@ from app import config
 ATIVO = "Ativo"
 
 
-def latest_stock(history_dir: Path = config.HISTORY_DIR) -> pd.DataFrame:
-    """Foto de estoque mais recente guardada no histórico."""
-    arquivos = sorted((history_dir / "estoque").glob("*.parquet"))
-    if not arquivos:
-        raise FileNotFoundError(f"Nenhuma foto de estoque em {history_dir / 'estoque'}")
-    return pd.read_parquet(arquivos[-1])
+def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Padroniza os nomes das colunas: '%IdProduto' vira 'idproduto', 'Status Estoque' vira
+    'status_estoque'."""
+    df = df.copy()
+    df.columns = [col.lstrip("%").strip().lower().replace(" ", "_") for col in df.columns]
+    return df
+
+
+def read_stock(caminho: Path = config.ESTOQUE_PATH) -> pd.DataFrame:
+    """Lê o estoque do dia (parquet do gestor), padroniza as colunas e mantém só as lojas do
+    grupo. A data vem como número do Excel (ex.: 46338) e vira data."""
+    df = normalize_columns(pd.read_parquet(caminho))
+    df["data"] = pd.to_datetime("1899-12-30") + pd.to_timedelta(df["data"], unit="D")
+    return df[df["idunidade"].isin(config.LOJAS_GRUPO)].reset_index(drop=True)
 
 
 def _com_bandeira(stock: pd.DataFrame) -> pd.DataFrame:
