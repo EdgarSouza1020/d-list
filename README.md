@@ -18,7 +18,7 @@ comprador e busca). **Clique em uma linha** e, embaixo, aparece o item com três
 | Aba | O que mostra |
 |---|---|
 | **Subgrupo (nosso)** | todos os itens do subgrupo, do que mais vende ao que menos vende: posição, decil (1 melhor, 10 pior), curva ABC, venda na janela, meses com venda, medianas do item e do subgrupo, preço médio, crescimento e Price Index. O item analisado fica em amarelo; em vermelho, o que está abaixo da mediana do subgrupo |
-| **Mercado** | o ranking da categoria Scantrack: rank, decil, curva ABC, faturamento, unidades, preço médio, crescimento e se o item **está no nosso mix** (e em qual subgrupo) |
+| **Mercado** | o ranking da categoria Nielsen: rank, decil, curva ABC, faturamento, unidades, preço médio, crescimento e se o item **está no nosso mix** (e em qual subgrupo) |
 | **Vendas mês a mês** | venda, margem % e preço médio de cada mês |
 
 Posição e decil seguem a **venda média por mês** (a mesma usada no quadrante); as medianas são
@@ -27,7 +27,7 @@ para referência. **Price Index** = nosso preço médio ÷ preço médio do merc
 **Períodos** (também descritos no topo da tela):
 - **Dados internos:** ano móvel = os últimos 12 meses fechados (hoje, nov/2025 a out/2026).
   *Var. % da nossa venda* compara esse ano móvel com os 12 meses anteriores.
-- **Mercado:** o valor da coluna `Periods` da base do Scantrack (hoje, "últimas 52 semanas, até a
+- **Mercado:** o valor da coluna `Periods` da base do Nielsen (hoje, "últimas 52 semanas, até a
   semana 45 (08/11/26)"). *Var. % do mercado* compara com o mesmo período do ano anterior. Os dois
   períodos não terminam no mesmo dia (o nosso fecha no fim do mês).
 - **Mediana do subgrupo:** é a mediana da coluna "Mediana venda/mês" entre os itens listados na
@@ -132,7 +132,7 @@ margem % ao mesmo tempo**. **Exceção:** item de **curva A do subgrupo** nunca 
 no sortimento e não ocupa vaga). Travas por subgrupo: no máximo 25% dos itens saem por rodada e sempre
 ficam pelo menos 3. Subgrupo com menos de 3 itens não é analisado.
 
-**Etapa 3: mercado** (Scantrack: canal "L4L AS Int SC" para Rede Top e "L4L C&C Int SC" para
+**Etapa 3: mercado** (Nielsen: canal "L4L AS Int SC" para Rede Top e "L4L C&C Int SC" para
 Preceiro). **Não decide nada**: é uma coluna na lista, pela curva ABC do item na categoria
 (A = boa performance, B = razoável, C = baixa), com o faturamento do item no mercado nas
 últimas 52 semanas. Boa performance no mercado indica que o problema pode ser nosso (preço, exposição,

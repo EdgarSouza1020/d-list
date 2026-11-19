@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 AJUDA_MERCADO = (
-    "Como o item vai no mercado (Scantrack), pela curva ABC dele dentro da categoria, que mede "
+    "Como o item vai no mercado (Nielsen), pela curva ABC dele dentro da categoria, que mede "
     "o faturamento:\n"
     "• Curva A = boa performance: junto com os outros A, faz 80% do faturamento da categoria.\n"
     "• Curva B = performance razoável: até 95% do faturamento.\n"
@@ -162,7 +162,7 @@ def estilo_subgrupo(sub: pd.DataFrame, periodo: str = "12 meses"):
         "Produto": sub["produto"],
         "Código": sub["cod_produto"],
         "Subgrupo (nosso)": sub["subgrupo"],
-        "Categoria Scantrack do mercado": sub["mercado_categoria"],
+        "Categoria Nielsen do mercado": sub["mercado_categoria"],
         r["venda"]: sub["venda"],
         r["qtde"]: sub["qtde"],
         r["margem"]: sub["margem_pct"],
@@ -211,7 +211,7 @@ def estilo_tabela_mercado(mkt: pd.DataFrame):
     t = pd.DataFrame({
         "Rank": mkt["ranking"], "Decil (1 melhor, 10 pior)": mkt["decil"],
         "Curva ABC": mkt["curva"], "Item": mkt["item"], "Cód. barras": mkt["cod_barras"],
-        "Categoria Scantrack do mercado": mkt["categoria"],
+        "Categoria Nielsen do mercado": mkt["categoria"],
         "Subgrupo (nosso), se está no mix": mkt["subgrupo_nosso"],
         "Faturamento (R$)": mkt["valor"], "Unidades": mkt["unidades"],
         "Preço médio (R$)": mkt["preco_medio"], COL_VAR_MERCADO: mkt["crescimento"],

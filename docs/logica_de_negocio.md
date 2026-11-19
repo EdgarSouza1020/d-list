@@ -102,7 +102,7 @@ flowchart TD
 
 ### 3.5 Etapa 3: o mercado
 O mercado **não retira nem inclui** itens: é uma **informação** ao lado de cada item da lista.
-Usa a **curva ABC** do item no ranking de faturamento da categoria no mercado (Scantrack).
+Usa a **curva ABC** do item no ranking de faturamento da categoria no mercado (Nielsen).
 
 ```mermaid
 flowchart TD

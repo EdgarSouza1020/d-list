@@ -57,14 +57,22 @@ def test_mercado_marca_quem_esta_no_nosso_mix_e_o_subgrupo():
     assert list(t["e_este"]) == [False, False, True]
 
 
-def test_meses_do_item_com_margem_e_preco():
+def test_meses_do_item_sao_sempre_os_ultimos_12_com_zero_nos_meses_sem_venda():
     serie = pd.DataFrame({
-        "bandeira": "Rede Top", "cod_produto": "a",
-        "mes_ref": pd.to_datetime(["2026-02-01", "2026-01-01"]),
-        "venda": [200.0, 100.0], "qtde": [10.0, 5.0], "margem": [40.0, 10.0],
+        "bandeira": ["Rede Top"] * 3 + ["Preceiro"],
+        "cod_produto": "a",
+        "mes_ref": pd.to_datetime(["2026-10-01", "2026-08-01", "2024-01-01", "2026-10-01"]),
+        "venda": [200.0, 100.0, 999.0, 5000.0], "qtde": [10.0, 5.0, 9.0, 9.0],
+        "margem": [40.0, 10.0, 9.0, 9.0],
     })
 
-    t = tabela_meses(serie, pd.Series({"bandeira": "Rede Top", "cod_produto": "a"}))
+    t = tabela_meses(serie, pd.Series({"bandeira": "Rede Top", "cod_produto": "a"}),
+                     pd.Timestamp("2026-10-01"))
 
-    assert list(t["margem_pct"]) == [0.10, 0.20]
-    assert list(t["pmv"]) == [20.0, 20.0]
+    assert len(t) == 12
+    assert t["mes_ref"].iloc[0] == pd.Timestamp("2025-11-01")  # janela de 12 meses
+    assert t["mes_ref"].iloc[-1] == pd.Timestamp("2026-10-01")
+    assert t["venda"].sum() == 300.0  # nem o mês de 2024, nem a outra bandeira
+    outubro, setembro = t.iloc[-1], t.iloc[-2]
+    assert (outubro["margem_pct"], outubro["pmv"]) == (0.2, 20.0)
+    assert setembro["venda"] == 0 and pd.isna(setembro["margem_pct"])

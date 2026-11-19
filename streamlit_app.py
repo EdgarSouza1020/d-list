@@ -4,6 +4,7 @@ Em cima, a lista de itens sugeridos (filtros na lateral). Clique em uma linha pa
 o item no ranking do subgrupo (nosso), o ranking da categoria no mercado e as vendas por mês.
 """
 
+import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -11,9 +12,9 @@ import streamlit as st
 from app import config
 from app.dossie import tabela_mercado, tabela_meses, tabela_subgrupo
 from app.formato import (
-    AJUDA_MERCADO, ajuda_subgrupo, brl, cor_decil,
-    estilo_subgrupo, estilo_tabela_mercado, inteiro, para_excel, percentual, periodo_interno,
-    periodo_mercado, rotulo_mercado, rotulo_posicao,
+    AJUDA_MERCADO, ajuda_subgrupo, brl, cor_decil, estilo_subgrupo, estilo_tabela_mercado,
+    inteiro, mes_ano_curto, para_excel, percentual, periodo_interno, periodo_mercado,
+    rotulo_mercado, rotulo_posicao,
 )
 
 st.set_page_config(page_title="D-List", page_icon=":material/inventory_2:", layout="wide")
@@ -77,12 +78,12 @@ with st.container(border=True):
     )
     if len(texto_mercado):
         externo.markdown(
-            "**Mercado (Scantrack)**  \n"
+            "**Mercado (Nielsen)**  \n"
             f"Período (coluna *Periods*): **{periodo_mercado(texto_mercado.iloc[0])}**.  \n"
             "A variação compara com o mesmo período do ano anterior."
         )
     else:
-        externo.markdown("**Mercado (Scantrack)**  \nSem dados de mercado.")
+        externo.markdown("**Mercado (Nielsen)**  \nSem dados de mercado.")
 with st.container(horizontal=True):
     st.metric("Itens na lista", inteiro(len(sugeridos)), border=True)
     st.metric("Estoque parado (a custo)", brl(sugeridos["valor_estoque"].sum()), border=True)
@@ -140,7 +141,7 @@ with st.container(horizontal=True):
     st.metric("Mercado", rotulo_mercado(item["performance_mercado"], item["mercado_curva"]),
               border=True, help=AJUDA_MERCADO)
     st.metric("Faturamento do item no mercado – 52 semanas", brl(item["mercado_valor"]),
-              border=True, help="Quanto o item faturou no mercado (Scantrack) no período do topo. "
+              border=True, help="Quanto o item faturou no mercado (Nielsen) no período do topo. "
               "É o faturamento do item, não o da categoria.")
     st.metric("Estoque (a custo)", brl(item["valor_estoque"]), border=True)
     lojas_da_bandeira = len(config.LOJAS_POR_BANDEIRA[item["bandeira"]])
@@ -215,18 +216,34 @@ with aba_mercado:
         )
 
 with aba_meses:
-    meses = tabela_meses(serie, item)
-    if meses.empty:
-        st.info("Sem vendas nos meses fechados.")
+    meses = tabela_meses(serie, item, item["mes_referencia"])
+    rotulos = [mes_ano_curto(m) for m in meses["mes_ref"]]
+    if (meses["venda"] <= 0).all():
+        st.info(f"O item não teve venda nos últimos 12 meses ({periodos['ano_movel_curto']}).")
     else:
+        st.caption(f"Últimos 12 meses fechados: {periodos['ano_movel_curto']}. Mês sem venda "
+                   "aparece zerado.")
+        grafico = meses.assign(**{"Mês": rotulos})
+        eixo_x = alt.X("Mês:N", sort=rotulos, title=None, axis=alt.Axis(labelAngle=0))
         esquerda, direita = st.columns(2)
-        base = meses.set_index("mes_ref")
-        esquerda.caption("Venda por mês (R$)")
-        esquerda.bar_chart(base["venda"])
-        direita.caption("Margem % por mês")
-        direita.line_chart(base["margem_pct"])
+        esquerda.markdown("**Venda por mês (R$)**")
+        esquerda.altair_chart(
+            alt.Chart(grafico).mark_bar().encode(
+                x=eixo_x, y=alt.Y("venda:Q", title=None, axis=alt.Axis(format=",.0f")),
+                tooltip=["Mês", alt.Tooltip("venda:Q", title="Venda (R$)", format=",.2f")],
+            ),
+            alt="Venda por mês dos últimos 12 meses",
+        )
+        direita.markdown("**Margem % de cada mês**")
+        direita.altair_chart(
+            alt.Chart(grafico).mark_line(point=True).encode(
+                x=eixo_x, y=alt.Y("margem_pct:Q", title=None, axis=alt.Axis(format=".0%")),
+                tooltip=["Mês", alt.Tooltip("margem_pct:Q", title="Margem %", format=".1%")],
+            ),
+            alt="Margem percentual de cada um dos últimos 12 meses",
+        )
         exibe = pd.DataFrame({
-            "Mês": meses["mes_ref"].dt.strftime("%m/%Y"), "Venda (R$)": meses["venda"],
+            "Mês": rotulos, "Venda (R$)": meses["venda"],
             "Unidades": meses["qtde"], "Margem (R$)": meses["margem"],
             "Margem %": meses["margem_pct"], "Preço médio (R$)": meses["pmv"],
         })

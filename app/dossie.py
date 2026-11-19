@@ -50,11 +50,17 @@ def tabela_mercado(market: pd.DataFrame, result: pd.DataFrame, sku: pd.Series) -
     return t.reset_index(drop=True)
 
 
-def tabela_meses(series: pd.DataFrame, sku: pd.Series) -> pd.DataFrame:
-    """Vendas mês a mês do item (todos os meses fechados da base)."""
-    t = series[
+def tabela_meses(
+    series: pd.DataFrame, sku: pd.Series, mes_referencia: pd.Timestamp
+) -> pd.DataFrame:
+    """Vendas do item nos últimos 12 meses fechados (o ano móvel), sempre com os 12 meses: o mês
+    sem venda aparece com zero. `mes_referencia` é o último mês fechado."""
+    doitem = series[
         (series["bandeira"] == sku["bandeira"]) & (series["cod_produto"] == sku["cod_produto"])
-    ].sort_values("mes_ref").copy()
+    ].set_index("mes_ref")
+    calendario = pd.date_range(end=pd.Timestamp(mes_referencia), periods=12, freq="MS")
+    t = doitem[["venda", "qtde", "margem"]].reindex(calendario).fillna(0.0)
     t["margem_pct"] = t["margem"] / t["venda"].where(t["venda"] > 0)
     t["pmv"] = t["venda"] / t["qtde"].where(t["qtde"] > 0)
-    return t.reset_index(drop=True)
+    t.index.name = "mes_ref"
+    return t.reset_index()

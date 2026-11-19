@@ -1,4 +1,4 @@
-"""Base de mercado (Scantrack): ranking dos itens dentro da categoria e sugestões de cadastro.
+"""Base de mercado (Nielsen): ranking dos itens dentro da categoria e sugestões de cadastro.
 
 Os canais do mercado são comparados com as nossas bandeiras:
 L4L AS Int SC (varejo) -> Rede Top | L4L C&C Int SC (atacado) -> Preceiro.
