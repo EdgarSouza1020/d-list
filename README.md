@@ -63,7 +63,8 @@ posição.
 - **Identificação:** `chave_sku`, `mes_referencia` (último mês fechado), `bandeira`,
   `cod_produto`, `cod_barras`, `produto`, `departamento`, `grupo`, `subgrupo`, `comprador`,
   `gerente`.
-- **Resultado:** `na_dlist` (verdadeiro = está na lista de D-LIST), `quadrante`,
+- **Resultado:** `na_dlist` (verdadeiro = está na lista de D-LIST), `protegido_curva_a` (verdadeiro =
+  cumpriria os critérios, mas é curva A do subgrupo e fica de fora), `quadrante`,
   `prioridade` (`alta`/`normal`, só para o D-List), `motivo` (texto).
 - **Posição no subgrupo:** `skus_no_subgrupo`, `posicao_venda_subgrupo` (1 = melhor),
   `decil_venda_subgrupo` (1 melhor, 10 pior), `curva_abc`, `posicao_margem_subgrupo`.
@@ -127,7 +128,8 @@ do subgrupo (margem total ÷ venda total dele, no ano móvel). Só o D-List segu
 
 **Etapa 2: quartil (venda em unidades × margem %).** Entre os D-List do quadrante, avança como
 **D-LIST** quem está no pior quartil (pior terço em subgrupo de 3 a 7 itens) em **unidades e em
-margem % ao mesmo tempo**. Travas por subgrupo: no máximo 25% dos itens saem por rodada e sempre
+margem % ao mesmo tempo**. **Exceção:** item de **curva A do subgrupo** nunca é sugerido (fica
+no sortimento e não ocupa vaga). Travas por subgrupo: no máximo 25% dos itens saem por rodada e sempre
 ficam pelo menos 3. Subgrupo com menos de 3 itens não é analisado.
 
 **Etapa 3: mercado** (Scantrack: canal "L4L AS Int SC" para Rede Top e "L4L C&C Int SC" para

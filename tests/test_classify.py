@@ -151,3 +151,26 @@ def test_item_com_90_dias_ou_mais_ja_e_analisado_e_entra_na_comparacao():
 
     assert r.loc[8, "quadrante"] != "em_maturacao"
     assert (r.loc[:7, "skus_no_subgrupo"] == 9).all()
+
+
+def test_item_da_curva_a_nao_e_sugerido_mesmo_cumprindo_os_criterios():
+    # Quatro itens de venda parecida: todos são curva A. O de pior giro e pior margem cumpre os
+    # critérios da D-LIST (prioridade alta), mas é curva A e fica de fora.
+    r = classify_items(_metricas(
+        [40, 30, 30, 30], [0.50, 0.20, 0.15, 0.10], unidades=[10, 5, 4, 3]
+    ))
+
+    assert r.loc[3, "prioridade"] == "alta"
+    assert r.loc[3, "curva"] == "A"
+    assert r.loc[3, "protegido_curva_a"]
+    assert not r["sugerido_dlist"].any()
+    assert "curva A" in r.loc[3, "motivo"]
+
+
+def test_item_de_curva_b_ou_c_com_prioridade_alta_continua_sendo_sugerido():
+    r = classify_items(_subgrupo_de_8())
+
+    assert r.loc[7, "prioridade"] == "alta"
+    assert r.loc[7, "curva"] in ("B", "C")
+    assert not r.loc[7, "protegido_curva_a"]
+    assert r.loc[7, "sugerido_dlist"]

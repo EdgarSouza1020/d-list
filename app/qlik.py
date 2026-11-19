@@ -35,6 +35,7 @@ SKU_COLUNAS = {
     "comprador": "comprador",
     "gerente": "gerente",
     "sugerido_dlist": "na_dlist",
+    "protegido_curva_a": "protegido_curva_a",
     "quadrante": "quadrante",
     "prioridade": "prioridade",
     "motivo": "motivo",

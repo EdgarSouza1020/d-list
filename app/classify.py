@@ -33,6 +33,7 @@ COLUNAS_SUBGRUPO = [
     "subgrupo_margem_pct",
 ]
 DECIS = 10
+CURVA_PROTEGIDA = "A"  # item da curva A do subgrupo nunca é sugerido para a D-LIST
 
 ESTRELA = "estrela"
 NICHO = "nicho"
@@ -104,8 +105,8 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
       margem baixa não se compensam). Margem cash não entra: ela já cai junto com o giro.
     - SKU em maturação (menos de 90 dias) não é analisado nem entra na comparação.
     - Subgrupo com menos de 3 SKUs avaliáveis não tem comparação: vira `sem_comparaveis`.
-    - A lista de D-LIST (`sugerido_dlist`) é a prioridade alta, dentro do limite por subgrupo
-      (no máximo 25%, e sempre ficam 3).
+    - A lista de D-LIST (`sugerido_dlist`) é a prioridade alta, menos os itens da curva A do
+      subgrupo (exceção), dentro do limite por subgrupo (no máximo 25%, e sempre ficam 3).
     """
     df = metrics.copy()
     avaliaveis = df["estado"] == MADURO
@@ -139,15 +140,22 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
         df["quadrante"] != D_LIST, "", np.where(pior_margem & pior_unidades, "alta", "normal")
     )
 
+    # Exceção: item da curva A (os que juntos fazem 80% da venda do subgrupo) não é sugerido,
+    # mesmo que cumpra os critérios. Ele não ocupa vaga do limite do subgrupo.
+    df["protegido_curva_a"] = (df["prioridade"] == "alta") & (df["curva"] == CURVA_PROTEGIDA)
     df["sugerido_dlist"] = _apply_limit(df)
     df["motivo"] = [_motivo(linha) for linha in df.itertuples()]
+    df.loc[df["protegido_curva_a"], "motivo"] += (
+        ". Não entra na lista: é curva A do subgrupo (faz parte dos itens que somam 80% da venda)"
+    )
     return df
 
 
 def _apply_limit(df: pd.DataFrame) -> pd.Series:
-    """A lista de D-LIST: os itens de prioridade alta, no máximo o número permitido em cada
-    subgrupo, começando pelos de menor venda."""
-    candidatos = df[df["prioridade"] == "alta"].sort_values(["pct_venda", "pct_margem_pct"])
+    """A lista de D-LIST: os itens de prioridade alta (menos os da curva A), no máximo o número
+    permitido em cada subgrupo, começando pelos de menor venda."""
+    elegiveis = (df["prioridade"] == "alta") & ~df["protegido_curva_a"]
+    candidatos = df[elegiveis].sort_values(["pct_venda", "pct_margem_pct"])
     posicao = candidatos.groupby(SUBGRUPO).cumcount() + 1
     limite = _limite_de_sugestoes(candidatos["skus_no_subgrupo"])
     aprovados = candidatos.index[posicao <= limite]

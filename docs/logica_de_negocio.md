@@ -22,7 +22,9 @@ flowchart TD
     B -->|"Estrela, Nicho ou Atencao"| X["Fica no sortimento"]
     B -->|"D-LIST"| C["ETAPA 2: Quartil<br/>Venda em unidades e Margem %"]
     C -->|"Nao esta no pior quartil nos dois"| X
-    C -->|"Pior quartil nos dois ao mesmo tempo"| D["Avanca como D-LIST<br/>respeitando o limite por subgrupo"]
+    C -->|"Pior quartil nos dois ao mesmo tempo"| K{"E curva A do subgrupo?"}
+    K -->|"Sim: excecao"| X
+    K -->|"Nao"| D["Avanca como D-LIST<br/>respeitando o limite por subgrupo"]
     D --> E["ETAPA 3: Mercado<br/>Curva ABC e faturamento do item no mercado"]
     E --> F["LISTA UNICA de D-LIST<br/>com a coluna de mercado"]
 ```
@@ -81,7 +83,9 @@ flowchart TD
     B -->|"Nao"| X["Fica no sortimento"]
     B -->|"Sim"| C{"Pior quartil em margem %?"}
     C -->|"Nao"| X
-    C -->|"Sim"| D["Avanca como D-LIST"]
+    C -->|"Sim"| K{"E curva A do subgrupo?"}
+    K -->|"Sim"| X
+    K -->|"Nao"| D["Avanca como D-LIST"]
     D --> E["Limite por subgrupo"]
 ```
 
@@ -89,6 +93,10 @@ flowchart TD
   terço.
 - O item precisa estar no pior quartil **nos dois ao mesmo tempo**: giro baixo e margem baixa
   não se compensam.
+- **Exceção da curva A:** o item que é **curva A do subgrupo** (junto com os outros A, faz 80% da
+  venda do subgrupo) **nunca é sugerido**, mesmo cumprindo os critérios. Ele fica no sortimento e
+  não ocupa vaga do limite. A curva é calculada dentro do subgrupo, com a venda média por mês do
+  ano móvel.
 - **Limite por subgrupo:** no máximo **25% dos itens** saem por rodada e **sempre ficam pelo
   menos 3**. Subgrupo com menos de 3 itens comparáveis não é analisado.
 
