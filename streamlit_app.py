@@ -11,8 +11,9 @@ import streamlit as st
 from app import config
 from app.dossie import tabela_mercado, tabela_meses, tabela_subgrupo
 from app.formato import (
-    ROTULO_LISTA, ROTULO_MERCADO, brl, cor_decil, estilo_subgrupo, estilo_tabela_mercado,
-    inteiro, para_excel, percentual, periodo_interno, periodo_mercado, rotulo_posicao,
+    AJUDA_MERCADO, ajuda_subgrupo, brl, cor_decil,
+    estilo_subgrupo, estilo_tabela_mercado, inteiro, para_excel, percentual, periodo_interno,
+    periodo_mercado, rotulo_mercado, rotulo_posicao,
 )
 
 st.set_page_config(page_title="D-List", page_icon=":material/inventory_2:", layout="wide")
@@ -40,16 +41,8 @@ with st.sidebar:
     st.caption(f"Análise gerada em {quando:%d/%m/%Y %H:%M}")
     bandeira = st.segmented_control("Bandeira", ["Todas", "Rede Top", "Preceiro"],
                                     default="Todas") or "Todas"
-    listas = st.multiselect(
-        "Lista", list(ROTULO_LISTA.values()),
-        default=[ROTULO_LISTA["principal"], ROTULO_LISTA["revisar"]],
-        help="Principal: para decidir. Revisar: o mercado diz que o item vende bem, vale "
-        "conferir antes. Outros: sugeridos sem prioridade.",
-    )
 
 sugeridos = resultado[resultado["sugerido_dlist"]].copy()
-sugeridos["lista_rotulo"] = sugeridos["lista"].map(ROTULO_LISTA)
-sugeridos = sugeridos[sugeridos["lista_rotulo"].isin(listas)]
 if bandeira != "Todas":
     sugeridos = sugeridos[sugeridos["bandeira"] == bandeira]
 
@@ -69,10 +62,7 @@ with st.sidebar:
         ) | sugeridos["cod_barras"].astype(str).str.contains(busca, regex=False)
         sugeridos = sugeridos[achou]
 
-ordem = {"principal": 0, "revisar": 1, "outros": 2}
-sugeridos = sugeridos.assign(_o=sugeridos["lista"].map(ordem)).sort_values(
-    ["_o", "valor_estoque"], ascending=[True, False]
-)
+sugeridos = sugeridos.sort_values("valor_estoque", ascending=False)
 
 # ---------------------------------------------------------------- lista
 st.title("Itens sugeridos para a D-List")
@@ -96,9 +86,8 @@ with st.container(border=True):
 with st.container(horizontal=True):
     st.metric("Itens na lista", inteiro(len(sugeridos)), border=True)
     st.metric("Estoque parado (a custo)", brl(sugeridos["valor_estoque"].sum()), border=True)
-    media_lojas = sugeridos["lojas_ativas"].mean()
-    st.metric("Lojas com o item ativo (média)",
-              "-" if pd.isna(media_lojas) else f"{media_lojas:.1f}".replace(".", ","), border=True)
+    st.metric("Venda dos itens no ano móvel", brl(sugeridos["venda"].sum()), border=True,
+              help="Soma da venda dos itens listados nos últimos 12 meses fechados.")
 
 if sugeridos.empty:
     st.info("Nenhum item com esses filtros.")
@@ -106,7 +95,6 @@ if sugeridos.empty:
 
 posicao = sugeridos["posicao_venda_subgrupo"]
 tabela = pd.DataFrame({
-    "Lista": sugeridos["lista_rotulo"],
     "Bandeira": sugeridos["bandeira"],
     "Produto": sugeridos["produto"],
     "Código": sugeridos["cod_produto"],
@@ -116,17 +104,22 @@ tabela = pd.DataFrame({
         rotulo_posicao(p, n) for p, n in zip(posicao, sugeridos["skus_no_subgrupo"])
     ],
     "Decil": np.ceil(posicao * 10 / sugeridos["skus_no_subgrupo"]).astype(int),
-    "Mercado": sugeridos["sinal_mercado"].map(ROTULO_MERCADO),
+    "Mercado": [
+        rotulo_mercado(p, c)
+        for p, c in zip(sugeridos["performance_mercado"], sugeridos["mercado_curva"])
+    ],
+    "Faturamento do item no mercado – 52 semanas (R$)": sugeridos["mercado_valor"],
     "Estoque (R$ a custo)": sugeridos["valor_estoque"],
 })
 estilo = (
     tabela.style.map(cor_decil, subset=["Decil"])
-    .format({"Estoque (R$ a custo)": brl})
+    .format({"Estoque (R$ a custo)": brl, "Faturamento do item no mercado – 52 semanas (R$)": brl})
 )
 st.caption("Clique em uma linha para ver o detalhe do item embaixo.")
 evento = st.dataframe(
     estilo, hide_index=True, width="stretch", height=320, on_select="rerun",
     selection_mode="single-row", key="lista",
+    column_config={"Mercado": st.column_config.TextColumn("Mercado", help=AJUDA_MERCADO)},
 )
 linhas = evento.selection.rows
 item = sugeridos.iloc[linhas[0] if linhas else 0]
@@ -141,12 +134,18 @@ st.caption(f"{item['bandeira']} · código {item['cod_produto']} · código de b
 sub = tabela_subgrupo(resultado, item)
 eu = sub[sub["e_este"]].iloc[0]
 with st.container(horizontal=True):
-    st.metric("Lista", ROTULO_LISTA[item["lista"]], border=True)
     st.metric("Posição (venda)", rotulo_posicao(eu["posicao"], len(sub)), border=True)
     st.metric("Decil (1 melhor, 10 pior)", f"{eu['decil']}", border=True)
     st.metric("Curva ABC", str(eu["curva"]), border=True)
-    st.metric("Mercado", ROTULO_MERCADO[item["sinal_mercado"]], border=True)
+    st.metric("Mercado", rotulo_mercado(item["performance_mercado"], item["mercado_curva"]),
+              border=True, help=AJUDA_MERCADO)
+    st.metric("Faturamento do item no mercado – 52 semanas", brl(item["mercado_valor"]),
+              border=True, help="Quanto o item faturou no mercado (Scantrack) no período do topo. "
+              "É o faturamento do item, não o da categoria.")
     st.metric("Estoque (a custo)", brl(item["valor_estoque"]), border=True)
+    lojas_da_bandeira = len(config.LOJAS_POR_BANDEIRA[item["bandeira"]])
+    st.metric("Lojas com o item ativo", f"{int(item['lojas_ativas'])} de {lojas_da_bandeira}",
+              border=True, help="Em quantas lojas da bandeira o item não está bloqueado.")
 st.info(item["motivo"], icon=":material/info:")
 
 aba_nossa, aba_mercado, aba_meses = st.tabs(
@@ -162,8 +161,14 @@ with aba_nossa:
         "meses anteriores; Var. % do mercado: período do mercado contra o mesmo período do ano "
         "anterior."
     )
-    estilo_nossa = estilo_subgrupo(sub)
-    st.dataframe(estilo_nossa, hide_index=True, width="stretch", height=420)
+    estilo_nossa = estilo_subgrupo(sub, periodos["ano_movel_curto"])
+    st.dataframe(
+        estilo_nossa, hide_index=True, width="stretch", height=420,
+        column_config={
+            nome: st.column_config.Column(nome, help=ajuda)
+            for nome, ajuda in ajuda_subgrupo(periodos["ano_movel_curto"]).items()
+        },
+    )
     with st.expander("Como conferir a mediana do subgrupo"):
         st.markdown(
             "A **mediana de venda do subgrupo** é a mediana da coluna *Mediana venda/mês (R$)* "

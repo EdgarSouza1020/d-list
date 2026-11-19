@@ -81,7 +81,6 @@ def test_mediana_mensal_ignora_um_mes_atipico():
     assert m.loc["x", "venda_media_mes"] > 900
     assert m.loc["x", "venda_mediana_mes"] == pytest.approx(100.0)
     assert m.loc["x", "qtde_mediana_mes"] == pytest.approx(10.0)
-    assert m.loc["x", "margem_pct_mediana_mes"] == pytest.approx(0.20)
 
 
 def test_variacao_do_ano_movel_contra_o_ano_anterior():

@@ -1,8 +1,7 @@
 import pandas as pd
-import pytest
 
-from app.classify import add_list, classify_items
-from app.maturity import EM_MATURACAO, MADURO, POUCOS_DADOS
+from app.classify import classify_items
+from app.maturity import EM_MATURACAO, MADURO
 
 
 def _metricas(vendas, margens, cash=None, unidades=None, subgrupo="s", bandeira="Rede Top",
@@ -21,7 +20,8 @@ def _metricas(vendas, margens, cash=None, unidades=None, subgrupo="s", bandeira=
             "qtde_media_mes": unidades or [v / 10 for v in vendas],
             "venda_mediana_mes": vendas,
             "qtde_mediana_mes": unidades or [v / 10 for v in vendas],
-            "margem_pct_mediana_mes": margens,
+            "venda": [v * 12 for v in vendas],
+            "margem": [v * 12 * (m or 0) for v, m in zip(vendas, margens)],
         }
     )
 
@@ -54,14 +54,16 @@ def test_prioridade_alta_so_para_quem_esta_no_pior_quartil_de_margem_pct_e_unida
 def test_sugestoes_comecam_pelos_de_prioridade_alta():
     r = classify_items(_subgrupo_de_8())
 
-    assert list(r["sugerido_dlist"]) == [False] * 5 + [True, False, True]
+    # Só a prioridade alta entra na lista: o item 5 é D-List, mas não está no pior quartil
+    assert list(r["sugerido_dlist"]) == [False] * 7 + [True]
 
 
 def test_limite_por_subgrupo_pequeno():
     # 4 SKUs: no máximo 1 sugestão (25%), e sempre ficam 3. Dois são D-LIST, só o pior sai.
     r = classify_items(_metricas([10, 20, 30, 40], [0.1, 0.2, 0.3, 0.4]))
 
-    assert list(r["quadrante"]) == ["d_list", "d_list", "estrela", "estrela"]
+    # A margem do subgrupo é 30%: quem tem exatamente 30% não está acima dela (atenção, não estrela)
+    assert list(r["quadrante"]) == ["d_list", "d_list", "atencao", "estrela"]
     assert list(r["sugerido_dlist"]) == [True, False, False, False]
 
 
@@ -100,65 +102,6 @@ def test_item_sem_venda_na_janela_fica_no_pior_lugar():
     assert r.loc[0, "quadrante"] == "d_list"
 
 
-def test_lista_principal_so_com_prioridade_alta_e_o_mercado_nao_vetando():
-    df = pd.DataFrame(
-        {
-            "sugerido_dlist": [True, True, True, True, False],
-            "prioridade": ["alta", "alta", "normal", "alta", "alta"],
-            "sinal_mercado": ["confirma", "neutro", "neutro", "contesta", "confirma"],
-        }
-    )
-
-    resultado = add_list(df)
-
-    assert list(resultado["lista"]) == ["principal", "principal", "outros", "revisar", ""]
-
-
-def test_modos_do_mercado_mudam_o_tamanho_da_lista_principal():
-    df = pd.DataFrame(
-        {
-            "sugerido_dlist": [True] * 4,
-            "prioridade": ["alta"] * 4,
-            "sinal_mercado": ["confirma", "neutro", "sem_dado", "contesta"],
-        }
-    )
-
-    padrao = list(add_list(df)["lista"])
-    rigido = list(add_list(df, "confirma")["lista"])
-    ignora = list(add_list(df, "ignora")["lista"])
-
-    assert padrao == ["principal", "principal", "principal", "revisar"]
-    assert rigido == ["principal", "revisar", "revisar", "revisar"]
-    assert ignora == ["principal"] * 4
-
-
-def test_modo_de_mercado_desconhecido_e_recusado():
-    df = pd.DataFrame({"sugerido_dlist": [True], "prioridade": ["alta"], "sinal_mercado": ["x"]})
-
-    with pytest.raises(ValueError, match="desconhecido"):
-        add_list(df, "talvez")
-
-
-def test_medianas_do_subgrupo_para_comparar_com_cada_sku():
-    r = classify_items(_subgrupo_de_8())
-
-    assert r.loc[0, "subgrupo_venda_mediana"] == 65  # mediana de 100..30
-    assert r.loc[0, "subgrupo_qtde_mediana"] == 6.5
-    assert abs(r.loc[0, "subgrupo_margem_mediana"] - 0.20) < 1e-9
-
-
-def test_item_com_poucos_meses_de_venda_nao_e_analisado_nem_entra_na_comparacao():
-    base = _subgrupo_de_8()
-    novo = _metricas([1], [0.01], estado=POUCOS_DADOS, subgrupo="s")
-    novo["cod_produto"] = "novo"
-    r = classify_items(pd.concat([base, novo], ignore_index=True))
-
-    assert r.loc[8, "quadrante"] == "poucos_dados"
-    assert not r.loc[8, "sugerido_dlist"]
-    assert (r.loc[:7, "skus_no_subgrupo"] == 8).all()
-    assert "Poucos meses" in r.loc[8, "motivo"]
-
-
 def test_posicao_no_subgrupo_1_e_o_melhor():
     r = classify_items(_subgrupo_de_8())
 
@@ -172,3 +115,39 @@ def test_mediana_do_subgrupo_das_medianas_mensais_dos_itens():
 
     assert r.loc[0, "subgrupo_venda_mediana_mes"] == 65
     assert r.loc[0, "subgrupo_qtde_mediana_mes"] == 6.5
+
+
+def test_margem_pct_do_subgrupo_e_a_margem_total_sobre_a_venda_total():
+    r = classify_items(_subgrupo_de_8())
+
+    # soma(venda x margem %) / soma(venda), com as vendas e margens do subgrupo de 8
+    vendas = [100, 90, 80, 70, 60, 50, 40, 30]
+    margens = [0.40, 0.10, 0.35, 0.05, 0.30, 0.15, 0.25, 0.06]
+    esperado = sum(v * m for v, m in zip(vendas, margens)) / sum(vendas)
+    assert abs(r.loc[0, "subgrupo_margem_pct"] - esperado) < 1e-9
+
+
+def test_decil_da_venda_no_subgrupo_1_e_o_melhor_10_e_o_pior():
+    vendas = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10]
+    r = classify_items(_metricas(vendas, [0.2] * 10))
+
+    assert list(r["decil_venda_subgrupo"]) == list(range(1, 11))
+
+
+def test_margem_alta_e_estar_acima_da_margem_do_subgrupo_e_nao_da_mediana_dos_itens():
+    # Margem do subgrupo: (100x10% + 10x50% + 10x40% + 10x30%) / 130 = 16,9%. A mediana das
+    # margens dos itens seria 35%: o item de 30% estaria abaixo dela, mas está acima de 16,9%.
+    r = classify_items(_metricas([100, 10, 10, 10], [0.10, 0.50, 0.40, 0.30]))
+
+    assert r.loc[3, "quadrante"] == "nicho"   # vende pouco, margem acima da do subgrupo
+    assert r.loc[0, "quadrante"] == "atencao"  # vende muito, margem abaixo da do subgrupo
+
+
+def test_item_com_90_dias_ou_mais_ja_e_analisado_e_entra_na_comparacao():
+    base = _subgrupo_de_8()
+    recem_maduro = _metricas([1], [0.01], estado=MADURO, subgrupo="s")
+    recem_maduro["cod_produto"] = "novo"
+    r = classify_items(pd.concat([base, recem_maduro], ignore_index=True))
+
+    assert r.loc[8, "quadrante"] != "em_maturacao"
+    assert (r.loc[:7, "skus_no_subgrupo"] == 9).all()

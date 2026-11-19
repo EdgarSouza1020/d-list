@@ -4,6 +4,16 @@ O cálculo é um comando só (`python main.py --so-calcular`), agendado pelo n8n
 outro agendador. Ele busca os arquivos do gestor, calcula e grava `data/output/dlist_qlik.xlsx` e
 os parquets que a tela lê.
 
+## 0. Diferenças do seu computador para o servidor (confira antes)
+| Ponto | O que fazer |
+|---|---|
+| **Versão do Python** | O desenvolvimento usa Python 3.14. O servidor precisa ter **a mesma versão** (ou outra que as bibliotecas de `requirements.txt` aceitem, no mínimo 3.11). Se a distribuição do servidor trouxer uma mais antiga, instale a certa com `pyenv` ou `uv` |
+| **Os arquivos do gestor** | O desenvolvimento lê as vendas dos Excel por ano; **o servidor vai ler o `vendas.parquet`**. Teste com um parquet de verdade do gestor antes de ir para produção: os nomes das colunas precisam bater |
+| **Maiúsculas e minúsculas** | No Linux `Estoque.parquet` e `estoque.parquet` são arquivos diferentes. Mantenha os nomes exatamente como em `app/config.py` |
+| **Pasta de rede (CIFS)** | Nunca foi testada no Linux (só o código). Teste `mount` e a busca antes de agendar |
+| **Fuso horário** | O pacote `tzdata` está no `requirements.txt` (o servidor mínimo pode não ter) |
+| **Rodar sozinho** | O cálculo e a tela precisam de serviços próprios (veja as seções 4 e 5), e não de um terminal aberto |
+
 ## 1. Instalação
 ```bash
 git clone <repositório> /opt/d-list && cd /opt/d-list
@@ -59,3 +69,28 @@ roda de novo.
   da rede interna ou VPN**. Não abra a porta para a internet nem para toda a rede.
 - Antes de liberar para o time, é preciso login (`st.login`, com o login da empresa) e uma regra
   de quem vê o quê (comprador, gerente, diretor).
+
+### Serviço da tela (systemd)
+`/etc/systemd/system/dlist-tela.service`:
+```
+[Unit]
+Description=D-List (tela)
+After=network.target
+
+[Service]
+User=dlist
+WorkingDirectory=/opt/d-list
+Environment=D_LIST_DATA_DIR=/var/lib/d-list
+ExecStart=/opt/d-list/.venv/bin/streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8501
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+Ative com `systemctl enable --now dlist-tela`. A tela fica só em `127.0.0.1`; quem atende a rede é
+o nginx (com HTTPS).
+
+## 6. Atualização dos dados com a tela no ar
+O cálculo grava os parquets e o Excel em um arquivo temporário e troca no fim, então a tela nunca
+lê um arquivo pela metade enquanto ele roda. A tela passa a mostrar o resultado novo na próxima
+vez que alguém abrir ou atualizar a página.

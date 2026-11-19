@@ -46,9 +46,7 @@ def compute_metrics(
         (mes >= inicio_janela) & (fechados["mes_ref"] >= fechados["inicio_avaliacao"])
         & (fechados["qtde"] > 0)
     )
-    janela = fechados[avaliado].assign(
-        margem_pct_mes=lambda d: d["margem"] / d["venda"].where(d["venda"] > 0)
-    )
+    janela = fechados[avaliado]
 
     agregado = janela.groupby(CHAVE).agg(
         venda=("venda", "sum"),
@@ -57,7 +55,6 @@ def compute_metrics(
         meses_com_venda=("mes_ref", "nunique"),
         venda_mediana_mes=("venda", "median"),
         qtde_mediana_mes=("qtde", "median"),
-        margem_pct_mediana_mes=("margem_pct_mes", "median"),
     ).reset_index()
 
     resultado = maturity.merge(descricao, on=CHAVE).merge(agregado, on=CHAVE, how="left")

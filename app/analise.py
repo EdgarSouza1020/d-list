@@ -1,25 +1,26 @@
-"""A análise completa: lê as bases, aplica a regra de negócio e grava o arquivo do Qlik.
+"""A análise completa: lê as bases, aplica a regra de negócio e grava o resultado.
 
-Roda por `python main.py` e leva cerca de 2 minutos. O resultado é UM Excel
-(`data/output/dlist_qlik.xlsx`) com tabelas planas; toda aba traz a coluna `data_geracao`.
-Também grava os parquets que a tela (streamlit_app.py) lê.
+Roda por `python main.py` e leva cerca de 2 minutos. Grava os parquets que a tela
+(streamlit_app.py) lê e o arquivo do Qlik (veja app/qlik.py).
 """
 
 import pandas as pd
 
-from app.classify import add_list, classify_items
+from app import qlik
+from app.classify import classify_items
 from app.config import (
     INPUT_DIR, MARKET_PATH, MERCADO_PATH, QLIK_PATH, RESULT_PATH, SERIES_PATH,
 )
-from app.data_io import list_input_files, load_data
+from app.data_io import gravar_parquet, list_input_files, load_data
 from app.market import (
     attach_market_context,
     dedupe_market,
-    market_signal,
+    market_performance,
     normalize_market,
     rank_in_category,
 )
 from app.maturity import classify_maturity
+from app.dossie import indice_de_preco
 from app.metrics import compute_metrics, variacao_anual
 from app.novos import marcar_alertas, marcar_novos
 from app.sales import (
@@ -38,82 +39,6 @@ def load_all_sales() -> pd.DataFrame:
     return pd.concat([normalize_sales(load_data(a)) for a in arquivos], ignore_index=True)
 
 
-def _chave_sku(tabela: pd.DataFrame) -> pd.Series:
-    """Chave para ligar as abas no Qlik: 'Rede Top|12345'."""
-    return tabela["bandeira"] + "|" + tabela["cod_produto"].astype(str)
-
-
-ROTULO_LISTA = {"principal": "1-Principal", "revisar": "2-Revisar", "outros": "3-Outros"}
-ROTULO_MERCADO = {
-    "confirma": "Também é fraco no mercado",
-    "contesta": "Vende bem no mercado",
-    "neutro": "Mercado neutro",
-    "sem_dado": "Sem dado de mercado",
-}
-
-
-def lista_legivel(classificacao: pd.DataFrame) -> pd.DataFrame:
-    """Uma aba para LER (e filtrar no Excel): só os itens sugeridos, em português, cada um ao
-    lado da média do seu subgrupo. As abas seguintes são as tabelas técnicas do Qlik."""
-    d = classificacao[classificacao["sugerido_dlist"]].copy()
-    d["_ordem"] = d["lista"].map({"principal": 0, "revisar": 1, "outros": 2})
-    d = d.sort_values(["_ordem", "bandeira", "valor_estoque"], ascending=[True, True, False])
-    return pd.DataFrame({
-        "Lista": d["lista"].map(ROTULO_LISTA),
-        "Bandeira": d["bandeira"],
-        "Código do produto": d["cod_produto"],
-        "Código de barras": d["cod_barras"],
-        "Produto": d["produto"],
-        "Departamento": d["departamento"],
-        "Subgrupo": d["subgrupo"],
-        "Comprador": d["comprador"],
-        "Gerente": d["gerente"],
-        "Itens no subgrupo": d["skus_no_subgrupo"],
-        "Posição em venda no subgrupo": d["posicao_venda_subgrupo"],
-        "Posição em margem % no subgrupo": d["posicao_margem_subgrupo"],
-        "Venda R$/mês": d["venda_media_mes"].round(0),
-        "Venda R$/mês (mediana do subgrupo)": d["subgrupo_venda_mediana"].round(0),
-        "Unid./mês": d["qtde_media_mes"].round(1),
-        "Unid./mês (mediana do subgrupo)": d["subgrupo_qtde_mediana"].round(1),
-        "Margem %": (d["margem_pct"] * 100).round(1),
-        "Margem % (mediana do subgrupo)": (d["subgrupo_margem_mediana"] * 100).round(1),
-        "Mercado": d["sinal_mercado"].map(ROTULO_MERCADO),
-        "Lojas ativas": d["lojas_ativas"],
-        "Estoque (un.)": d["estoque_total"].round(0),
-        "Estoque (R$ a custo)": d["valor_estoque"].round(0),
-    })
-
-
-SKU_COLUNAS = [
-    "chave_sku", "mes_referencia", "bandeira", "cod_produto", "cod_barras", "produto",
-    "departamento", "grupo", "subgrupo", "comprador", "gerente",
-    "lista", "quadrante", "prioridade", "sinal_mercado", "situacao_novo", "alerta_maturacao",
-    "venda_media_mes", "qtde_media_mes", "margem_pct",
-    "skus_no_subgrupo", "posicao_venda_subgrupo", "posicao_margem_subgrupo",
-    "subgrupo_venda_mediana", "subgrupo_qtde_mediana", "subgrupo_margem_mediana",
-    "primeira_venda", "lojas_ativas", "estoque_total", "valor_estoque", "motivo",
-]
-
-def gravar_arquivo_qlik(abas: dict[str, pd.DataFrame], data_geracao: pd.Timestamp) -> None:
-    """Grava um Excel com uma aba por tabela, todas com a data de geração na primeira coluna."""
-    QLIK_PATH.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with pd.ExcelWriter(QLIK_PATH, engine="xlsxwriter",
-                            datetime_format="yyyy-mm-dd", date_format="yyyy-mm-dd") as excel:
-            for nome, tabela in abas.items():
-                tabela = tabela.copy()
-                tabela.insert(0, "data_geracao", data_geracao.normalize())
-                tabela.to_excel(excel, sheet_name=nome, index=False)
-                planilha = excel.sheets[nome]
-                planilha.freeze_panes(1, 0)
-                planilha.autofilter(0, 0, len(tabela), len(tabela.columns) - 1)
-                if nome == "lista_para_decidir":
-                    planilha.set_column(0, len(tabela.columns) - 1, 16)
-                    planilha.set_column(5, 5, 42)  # produto
-    except PermissionError as erro:
-        raise SystemExit(f"Feche o {QLIK_PATH.name} (aberto no Excel) e rode de novo.") from erro
-
-
 def main() -> None:
     hoje = pd.Timestamp.today()
 
@@ -130,8 +55,7 @@ def main() -> None:
 
     mercado = normalize_market(load_data(MERCADO_PATH))
     mercado = rank_in_category(dedupe_market(mercado))
-    classificacao = market_signal(attach_market_context(classificacao, mercado))
-    classificacao = add_list(classificacao)
+    classificacao = market_performance(attach_market_context(classificacao, mercado))
     colunas_estoque = ["lojas_ativas", "estoque_total", "lojas_com_estoque", "valor_estoque"]
     classificacao = classificacao.merge(stock_summary(estoque), on=["bandeira", "cod_produto"],
                                         how="left")
@@ -142,23 +66,38 @@ def main() -> None:
         ["bandeira", "cod_produto", "mes_ref"], as_index=False
     )[["venda", "qtde", "margem"]].sum()
     classificacao = marcar_alertas(marcar_novos(classificacao, hoje), vendas_mensais)
-    classificacao = classificacao.merge(
-        variacao_anual(vendas_mensais, hoje), on=["bandeira", "cod_produto"], how="left"
+    variacao = variacao_anual(vendas_mensais, hoje)[["bandeira", "cod_produto", "var_venda_pct"]]
+    classificacao = classificacao.merge(variacao, on=["bandeira", "cod_produto"], how="left")
+    classificacao["price_index"] = indice_de_preco(
+        classificacao["pmv"], classificacao["mercado_preco_medio"]
     )
 
-    classificacao.insert(0, "chave_sku", _chave_sku(classificacao))
-    classificacao.insert(1, "mes_referencia", pd.Timestamp(hoje).normalize().replace(day=1)
-                         - pd.DateOffset(months=1))
-    # O que a tela lê (e que o Excel do Qlik resume)
-    vendas_mensais.to_parquet(SERIES_PATH, index=False)
-    mercado.to_parquet(MARKET_PATH, index=False)
-    classificacao.to_parquet(RESULT_PATH, index=False)
-    gravar_arquivo_qlik(
-        {"lista_para_decidir": lista_legivel(classificacao), "skus": classificacao[SKU_COLUNAS]},
+    chave = classificacao["bandeira"] + "|" + classificacao["cod_produto"]
+    classificacao.insert(0, "chave_sku", chave)
+    mes_referencia = hoje.normalize().replace(day=1) - pd.DateOffset(months=1)
+    classificacao.insert(1, "mes_referencia", mes_referencia)
+
+    # O que a tela lê
+    gravar_parquet(vendas_mensais, SERIES_PATH)
+    gravar_parquet(mercado, MARKET_PATH)
+    gravar_parquet(classificacao, RESULT_PATH)
+
+    # O que o Qlik lê
+    periodos_mercado = classificacao["mercado_periodo"].dropna()
+    qlik.gravar(
+        {
+            "lista_para_decidir": qlik.lista_legivel(classificacao),
+            "skus": qlik.tabela_skus(classificacao),
+            "mercado": qlik.tabela_mercado(mercado, classificacao),
+            "vendas_mensais": qlik.tabela_vendas_mensais(vendas_mensais),
+            "periodos": qlik.tabela_periodos(
+                mes_referencia, periodos_mercado.iloc[0] if len(periodos_mercado) else None
+            ),
+        },
         hoje,
     )
 
-    print(classificacao[classificacao["sugerido_dlist"]].groupby(["bandeira", "lista"]).size())
+    print(classificacao[classificacao["sugerido_dlist"]].groupby("bandeira").size())
     print(f"Arquivo do Qlik: {QLIK_PATH}")
 
 

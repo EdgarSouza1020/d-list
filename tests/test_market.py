@@ -3,7 +3,7 @@ import pytest
 
 from app.market import (
     attach_market_context,
-    market_signal,
+    market_performance,
     dedupe_market,
     normalize_market,
     rank_in_category,
@@ -166,20 +166,14 @@ def test_dedupe_recalcula_preco_medio_depois_de_somar():
     assert resultado["preco_medio"].iloc[0] == pytest.approx(20.0)  # 400 / 20
 
 
-def test_sinal_do_mercado_confirma_contesta_ou_fica_neutro():
-    df = pd.DataFrame(
-        {
-            "mercado_curva": ["C", "C", "A", "B", None],
-            "mercado_quartil": [4, 1, 1, 2, None],
-            "mercado_ranking": [90, 5, 10, 20, None],
-            "mercado_itens_categoria": [100, 100, 100, 100, None],
-        }
-    )
+def test_performance_no_mercado_vem_da_curva_abc_da_categoria():
+    df = pd.DataFrame({"mercado_curva": ["A", "B", "C", None]})
 
-    resultado = market_signal(df)
+    resultado = market_performance(df)
 
-    assert list(resultado["sinal_mercado"]) == [
-        "confirma", "contesta", "contesta", "neutro", "sem_dado",  # 10º de 100 ainda é topo
+    assert list(resultado["performance_mercado"]) == [
+        "Boa performance no mercado", "Performance razoável no mercado",
+        "Baixa performance no mercado", "Sem dado de mercado",
     ]
 
 

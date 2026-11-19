@@ -27,18 +27,18 @@ def test_decil_1_fica_verde_e_10_fica_vermelho():
 def _html_subgrupo():
     r = _resultado()
     for coluna in ("venda", "venda_mediana_mes", "subgrupo_venda_mediana_mes", "qtde_mediana_mes",
-                   "subgrupo_qtde_mediana_mes", "margem_pct_mediana_mes",
-                   "subgrupo_margem_mediana_mes", "mercado_crescimento"):
+                   "subgrupo_qtde_mediana_mes", "mercado_crescimento"):
         r[coluna] = 1.0
     r["meses_com_venda"] = 12.0
     r["qtde"] = 5.0
     r["margem_pct"] = 0.2
+    r["subgrupo_margem_pct"] = 0.25
     r["var_venda_pct"] = -0.1
     r["curva"] = "A"
     r["produto"] = "p"
     r["mercado_categoria"] = "cat"
     sub = tabela_subgrupo(r, r.iloc[2])
-    return estilo_subgrupo(sub).to_html()
+    return estilo_subgrupo(sub, "nov/25 a out/26").to_html()
 
 
 def test_tabela_do_subgrupo_destaca_o_item_e_formata_meses_como_inteiro():
@@ -66,6 +66,7 @@ def test_periodos_do_ano_movel_e_do_ano_anterior():
 
     assert p["ano_movel"] == "nov/2025 a out/2026"
     assert p["ano_anterior"] == "nov/2024 a out/2025"
+    assert p["ano_movel_curto"] == "nov/25 a out/26"
 
 
 def test_periodo_do_mercado_em_portugues():
@@ -79,8 +80,15 @@ def test_periodo_do_mercado_em_portugues():
 def test_tabela_do_subgrupo_traz_qtde_margem_e_as_duas_variacoes():
     html = _html_subgrupo()
 
-    for coluna in ("Qtde. vendida", "Margem %", "Var. % da nossa venda", "Var. % do mercado"):
+    for coluna in ("Qtde. total vendida", "Margem % total", "Margem % do subgrupo",
+                   "Var. % da nossa venda", "Var. % do mercado"):
         assert coluna in html
+
+
+def test_cabecalhos_do_subgrupo_trazem_o_periodo():
+    html = _html_subgrupo()
+
+    assert html.count("ano móvel nov/25 a out/26") >= 6
 
 
 def test_excel_para_conferencia_tem_os_dados():

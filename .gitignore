@@ -9,3 +9,4 @@ data/**
 !data/output/
 !data/input/.gitkeep
 !data/output/.gitkeep
+.streamlit/secrets.toml

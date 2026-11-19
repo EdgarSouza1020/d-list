@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from app.maturity import EM_MATURACAO, MADURO, POUCOS_DADOS, classify_maturity
+from app.maturity import EM_MATURACAO, MADURO, classify_maturity
 from app.data_io import list_input_files
 from app.sales import (
     excluded_products, filter_eligible, keep_closed_months, normalize_sales,
@@ -52,9 +52,9 @@ def _estado(primeira_venda: str) -> str:
         ("2026-10", EM_MATURACAO),  # 1 mês atrás
         ("2026-09", EM_MATURACAO),  # 2 meses atrás
         ("2026-08", EM_MATURACAO),  # avaliação começa em nov, mês ainda aberto
-        ("2026-07", POUCOS_DADOS),  # avaliação começa em out: 1 mês avaliado
-        ("2026-06", POUCOS_DADOS),  # 2 meses avaliados
-        ("2026-05", MADURO),  # ago, set, out: 3 meses avaliados
+        ("2026-07", MADURO),  # passou dos 90 dias (avaliação começa em out): já é analisado
+        ("2026-06", MADURO),
+        ("2026-05", MADURO),
         ("2025-01", MADURO),
     ],
 )

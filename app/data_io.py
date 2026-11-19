@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+
 import pandas as pd
 
 
@@ -14,7 +16,15 @@ def list_input_files(directory: Path, pattern: str) -> list[Path]:
     return sorted(p for p in directory.glob(pattern) if not p.name.startswith("~$"))
 
 
-def save_data(df: pd.DataFrame, path: Path) -> None:
-    """ Salva a base de dados """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_excel(path, index=False)
+def temporario(destino: Path) -> Path:
+    """Nome do arquivo temporário ao lado do destino: 'a.xlsx' -> 'a.tmp.xlsx'."""
+    return destino.with_name(f"{destino.stem}.tmp{destino.suffix}")
+
+
+def gravar_parquet(tabela: pd.DataFrame, destino: Path) -> None:
+    """Grava em um arquivo temporário e troca no fim: quem estiver lendo o arquivo (a tela, o
+    Qlik) nunca pega um parquet pela metade enquanto a análise roda."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    escrito = temporario(destino)
+    tabela.to_parquet(escrito, index=False)
+    os.replace(escrito, destino)

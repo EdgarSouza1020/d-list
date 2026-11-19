@@ -1,7 +1,7 @@
 import pandas as pd
 
 from app.novos import (
-    BOA_SIT, D_LIST_SIT, EM_AVALIACAO_SIT, EM_MATURACAO_SIT, marcar_alertas, marcar_novos,
+    BOA_SIT, D_LIST_SIT, EM_MATURACAO_SIT, marcar_alertas, marcar_novos,
 )
 
 HOJE = pd.Timestamp("2026-11-17")
@@ -19,7 +19,7 @@ def _item(cod, estado, primeira_venda, sugerido=False, confiavel=True, **extra):
 def test_so_conta_como_novo_quem_comecou_nos_ultimos_6_meses():
     df = pd.DataFrame([
         _item("a", "em_maturacao", "2026-10-01"),
-        _item("b", "poucos_dados", "2026-07-01"),
+        _item("b", "maduro", "2026-07-01"),
         _item("c", "maduro", "2026-05-01"),
         _item("d", "maduro", "2026-04-01"),                    # fora da janela
         _item("e", "maduro", "2026-09-01", confiavel=False),   # data da base, não confiável
@@ -29,7 +29,7 @@ def test_so_conta_como_novo_quem_comecou_nos_ultimos_6_meses():
     r = marcar_novos(df, HOJE)
 
     assert list(r["situacao_novo"]) == [
-        EM_MATURACAO_SIT, EM_AVALIACAO_SIT, BOA_SIT, "", "", D_LIST_SIT,
+        EM_MATURACAO_SIT, BOA_SIT, BOA_SIT, "", "", D_LIST_SIT,
     ]
 
 

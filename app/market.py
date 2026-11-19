@@ -4,7 +4,6 @@ Os canais do mercado são comparados com as nossas bandeiras:
 L4L AS Int SC (varejo) -> Rede Top | L4L C&C Int SC (atacado) -> Preceiro.
 """
 
-import numpy as np
 import pandas as pd
 
 from app.curves import abc_classes
@@ -111,26 +110,20 @@ def suggest_additions(
     return ranked[na_categoria & tem_codigo & nao_temos].sort_values("ranking").head(top_n)
 
 
-# Contesta só quem está entre os 10% que mais vendem da categoria no mercado. A base do mercado
-# tem centenas de itens por categoria (muitos minúsculos) e os nossos itens são quase todos da
-# "cabeça" dela: com o corte antigo (curva A ou 1º quartil) 77% dos nossos itens contestavam.
-MERCADO_TOPO = 0.10
+PERFORMANCE_MERCADO = {
+    "A": "Boa performance no mercado",
+    "B": "Performance razoável no mercado",
+    "C": "Baixa performance no mercado",
+}
+SEM_DADO_MERCADO = "Sem dado de mercado"
 
 
-def market_signal(classified: pd.DataFrame) -> pd.DataFrame:
-    """Camada 3: o que o mercado diz sobre cada item (coluna `sinal_mercado`).
-
-    - confirma: curva C e na metade de baixo do ranking da categoria (o problema não é só nosso)
-    - contesta: entre os 10% que mais vendem da categoria (o item é forte fora da nossa rede)
-    - neutro: fica no meio
-    - sem_dado: o código de barras não aparece no mercado
-    """
+def market_performance(classified: pd.DataFrame) -> pd.DataFrame:
+    """Camada 3: como o item vai no mercado (coluna `performance_mercado`), pela curva ABC dele
+    na categoria (faturamento): A = boa, B = razoável, C = baixa. Sem a curva (o código de barras
+    não aparece no mercado), é "sem dado"."""
     df = classified.copy()
-    sem_dado = df["mercado_curva"].isna()
-    confirma = (df["mercado_curva"] == "C") & (df["mercado_quartil"] >= 3)
-    posicao = df["mercado_ranking"] / df["mercado_itens_categoria"]
-    contesta = posicao <= MERCADO_TOPO
-    df["sinal_mercado"] = np.select(
-        [sem_dado, confirma, contesta], ["sem_dado", "confirma", "contesta"], default="neutro"
+    df["performance_mercado"] = (
+        df["mercado_curva"].map(PERFORMANCE_MERCADO).fillna(SEM_DADO_MERCADO)
     )
     return df

@@ -12,7 +12,7 @@ Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (ata
 
 ## A tela
 
-Em cima, a lista de itens sugeridos (filtros na lateral: bandeira, lista, departamento,
+Em cima, a lista de itens sugeridos (filtros na lateral: bandeira, departamento,
 comprador e busca). **Clique em uma linha** e, embaixo, aparece o item com três abas:
 
 | Aba | O que mostra |
@@ -38,43 +38,65 @@ para referência. **Price Index** = nosso preço médio ÷ preço médio do merc
 
 ## O arquivo do Qlik
 
-`data/output/dlist_qlik.xlsx`. **Toda aba tem a coluna `data_geracao`** (a data em que a
-informação foi gerada).
+Para montar as visões no Qlik, com **os mesmos números e a mesma lógica da tela**. Sai em dois
+formatos com o mesmo conteúdo, e o Qlik lê qualquer um:
 
----
+- `data/output/dlist_qlik.xlsx`: um Excel, uma aba por tabela;
+- `data/output/qlik/`: um parquet por tabela (mais leve e mais rápido; recomendado para o Qlik).
 
-### As abas
+**Toda tabela tem a coluna `data_geracao`** (a data em que a informação foi gerada) na primeira
+posição.
 
-Duas abas, ambas com a coluna `data_geracao` (a data em que o arquivo foi gerado):
+| Tabela | Uma linha por | Para quê |
+|---|---|---|
+| `skus` | SKU × bandeira (18.780) | tudo que a tela mostra de cada item e do seu subgrupo |
+| `mercado` | item do mercado em cada categoria (158.360) | o ranking da categoria e se o item está no nosso mix |
+| `vendas_mensais` | SKU × mês (484.523) | o histórico mês a mês de cada item |
+| `lista_para_decidir` | item da D-LIST | a lista única de D-LIST, em português, para ler e filtrar no Excel |
+| `periodos` | (uma linha) | o que o ano móvel e o período do mercado cobrem |
 
-| Aba | Para quê |
-|---|---|
-| `lista_para_decidir` | **Para ler e filtrar no Excel.** Só os itens sugeridos (2.652), em português, cada um com a posição no subgrupo e ao lado da mediana do subgrupo |
-| `skus` | **Para o Qlik.** Uma linha por SKU × bandeira, com a classificação de todos os itens analisados |
+**Como ligar as tabelas no Qlik:** `skus` e `vendas_mensais` pela coluna `chave_sku`
+(`Rede Top|12345`). `mercado` também traz `chave_sku` quando o item está no nosso mix
+(`no_nosso_mix = sim`).
 
-#### Colunas da `lista_para_decidir`
-| Coluna | Significado |
-|---|---|
-| Lista | `1-Principal` (para decidir), `2-Revisar` (o mercado diz que vende bem, vale conferir) ou `3-Outros` |
-| Itens no subgrupo / Posição em venda / Posição em margem % | com quantos itens o produto foi comparado e a posição dele (1 = o melhor; 29 de 29 = o pior) |
-| Venda R$/mês, Unid./mês, Margem % | desempenho do item no ano móvel, cada um ao lado da **mediana do subgrupo** |
-| Mercado | "Vende bem no mercado" (top 10% da categoria), "Também é fraco no mercado", "Mercado neutro" ou "Sem dado de mercado" |
-| Lojas ativas, Estoque | em quantas lojas o item está ativo e o estoque atual (unidades e R$ a custo) |
-
-#### Colunas da `skus`
-- **Identificação:** `chave_sku` (`Rede Top|12345`), `bandeira`, `cod_produto`, `cod_barras`, `produto`,
-  `departamento`, `grupo`, `subgrupo`, `comprador`, `gerente`, `mes_referencia` (último mês fechado).
-- **Resultado:** `lista` (`principal`, `revisar`, `outros`; vazio = não sugerido), `quadrante`,
-  `prioridade` (`alta` ou `normal`, só para o D-List), `sinal_mercado`, `motivo` (texto).
-- **Itens novos:** `situacao_novo` (para quem começou a vender nos últimos 6 meses) e
-  `alerta_maturacao` (verdadeiro = ainda não analisado, mas já está entre os 25% piores do
-  subgrupo; é um aviso, não é D-LIST), `primeira_venda`.
-- **Desempenho:** `venda_media_mes`, `qtde_media_mes`, `margem_pct` e, para comparar, o
-  `skus_no_subgrupo`, as posições (`posicao_venda_subgrupo`, `posicao_margem_subgrupo`) e as
-  medianas do subgrupo (`subgrupo_venda_mediana`, `subgrupo_qtde_mediana`, `subgrupo_margem_mediana`).
+#### Colunas da `skus` (49)
+- **Identificação:** `chave_sku`, `mes_referencia` (último mês fechado), `bandeira`,
+  `cod_produto`, `cod_barras`, `produto`, `departamento`, `grupo`, `subgrupo`, `comprador`,
+  `gerente`.
+- **Resultado:** `na_dlist` (verdadeiro = está na lista de D-LIST), `quadrante`,
+  `prioridade` (`alta`/`normal`, só para o D-List), `motivo` (texto).
+- **Posição no subgrupo:** `skus_no_subgrupo`, `posicao_venda_subgrupo` (1 = melhor),
+  `decil_venda_subgrupo` (1 melhor, 10 pior), `curva_abc`, `posicao_margem_subgrupo`.
+- **Ano móvel (12 meses):** `venda_ano_movel`, `qtde_ano_movel`, `margem_pct_ano_movel`,
+  `meses_com_venda`, `venda_media_mes`.
+- **Medianas (item e subgrupo):** `venda_mediana_mes`, `subgrupo_venda_mediana_mes`,
+  `qtde_mediana_mes`, `subgrupo_qtde_mediana_mes`. A do subgrupo é a mediana entre os itens
+  comparados. `subgrupo_margem_pct` é a margem % do subgrupo (margem total ÷ venda total dele no
+  ano móvel), para comparar com `margem_pct_ano_movel`.
+- **Preço e variação:** `preco_medio`, `price_index` (100 = igual ao mercado), `var_venda_pct`
+  (nosso ano móvel contra os 12 meses anteriores), `var_mercado_pct` (mercado contra o mesmo
+  período do ano anterior).
+- **Mercado:** `performance_mercado` (Boa, Razoável ou Baixa performance no mercado, pela curva A, B
+  ou C do item na categoria; ou Sem dado de mercado),
+  `mercado_categoria`, `mercado_ranking`, `mercado_itens_categoria`, `mercado_curva`,
+  `mercado_valor`, `mercado_unidades`, `mercado_preco_medio`, `mercado_periodo`.
+- **Itens novos:** `primeira_venda`, `situacao_novo`, `alerta_maturacao` (verdadeiro = ainda não
+  analisado, mas já entre os 25% piores do subgrupo; é um aviso, não é D-List).
 - **Estoque:** `lojas_ativas`, `estoque_total`, `valor_estoque` (a custo).
 
----
+> A **decisão** (quadrante e prioridade) usa a venda média por mês e a margem % do ano móvel. As
+> medianas mensais são para referência e comparação com o subgrupo.
+
+#### Colunas da `mercado`
+`bandeira`, `categoria`, `cod_barras`, `item`, `periodo_mercado`, `ranking`, `itens_categoria`,
+`decil`, `curva_abc`, `faturamento`, `unidades`, `preco_medio`, `var_mercado_pct`,
+`participacao`, `no_nosso_mix` (`sim`/`não`), `subgrupo_nosso`, `chave_sku`.
+
+#### Colunas da `vendas_mensais`
+`chave_sku`, `bandeira`, `cod_produto`, `mes_ref`, `venda`, `qtde`, `margem`.
+
+Para explicar a lógica a quem não é técnico, veja [docs/logica_de_negocio.md](docs/logica_de_negocio.md)
+(texto simples e diagramas).
 
 ---
 
@@ -89,37 +111,36 @@ Duas abas, ambas com a coluna `data_geracao` (a data em que o arquivo foi gerado
 
 **O item já pode ser analisado?**
 - *Em maturação*: menos de 90 dias desde a primeira venda. Não é analisado.
-- *Poucos dados*: passou dos 90 dias, mas tem menos de 3 meses de venda para avaliar.
-- *Maduro*: é analisado. Item que ficou 6 meses sem vender e voltou conta como novo.
+- *Maduro*: passou dos 90 dias e já entra direto na análise. Item que ficou 6 meses sem vender e
+  voltou conta como novo.
 
-**Camada 1: quadrante.** Cada item é comparado só com os do **mesmo subgrupo e da mesma
-bandeira**, pela **mediana** de venda em R$ e de margem % (a lista também mostra a mediana do subgrupo):
+**Etapa 1: quadrante (venda em R$ × margem %).** Cada item é comparado só com os do **mesmo
+subgrupo e da mesma bandeira**. As unidades vendidas ainda não entram aqui.
 
 |  | Margem alta | Margem baixa |
 |---|---|---|
 | **Venda alta** | Estrela | Atenção |
 | **Venda baixa** | Nicho | **D-List** |
 
-Só o quadrante D-List é candidato. (Nicho e Atenção sempre têm o mesmo número de itens: a mediana
-divide o subgrupo ao meio em cada medida, então a conta fecha igual.)
+"Venda alta" = acima do item do meio (a mediana) do subgrupo; "margem alta" = acima da margem %
+do subgrupo (margem total ÷ venda total dele, no ano móvel). Só o D-List segue para a etapa 2.
 
-**Camada 2: prioridade.** Dos D-List, *prioridade alta* = pior quartil (pior terço em subgrupo de
-3 a 7 itens) em **unidades e em margem %** ao mesmo tempo. Travas por subgrupo: no máximo 25% dos
-itens saem por rodada e sempre ficam pelo menos 3. Subgrupo com menos de 3 itens não é analisado.
+**Etapa 2: quartil (venda em unidades × margem %).** Entre os D-List do quadrante, avança como
+**D-LIST** quem está no pior quartil (pior terço em subgrupo de 3 a 7 itens) em **unidades e em
+margem % ao mesmo tempo**. Travas por subgrupo: no máximo 25% dos itens saem por rodada e sempre
+ficam pelo menos 3. Subgrupo com menos de 3 itens não é analisado.
 
-**Camada 3: mercado** (Nielsen: canal "L4L AS Int SC" para Rede Top e "L4L C&C Int SC" para
-Preceiro). *Contesta* = o item está entre os **10% que mais vendem da categoria** no mercado, então o
-problema pode ser nosso (preço, exposição, ruptura). *Confirma* = curva C na metade de baixo da
-categoria. A base do mercado tem centenas de itens por categoria e os nossos são quase todos da
-"cabeça" dela; um corte mais largo (curva A ou 1º quartil) fazia 77% dos itens contestarem.
+**Etapa 3: mercado** (Scantrack: canal "L4L AS Int SC" para Rede Top e "L4L C&C Int SC" para
+Preceiro). **Não decide nada**: é uma coluna na lista, pela curva ABC do item na categoria
+(A = boa performance, B = razoável, C = baixa), com o faturamento do item no mercado nas
+últimas 52 semanas. Boa performance no mercado indica que o problema pode ser nosso (preço, exposição,
+ruptura).
 
-**Listas:** `principal` = prioridade alta e o mercado não contesta. `revisar` = prioridade alta,
-mas o mercado contesta. `outros` = demais sugestões.
-
-A curva ABC existe no cálculo só como informação auxiliar. Não decide nada e não há decil.
+**A lista:** uma só, a de D-LIST (`na_dlist`). Não há mais listas "principal", "revisar" e
+"outros".
 
 **Itens novos e alerta.** Novo = primeira venda nos últimos 6 meses (a base não traz a data de
-cadastro). *Alerta* = item em maturação ou com poucos dados que, desde que entrou, está no pior
+cadastro). *Alerta* = item ainda em maturação que, desde que entrou, está no pior
 quartil do subgrupo em unidades e margem (precisa de 2 meses de venda e 3 itens maduros para
 comparar). **Não é sugestão de D-LIST.**
 
@@ -132,7 +153,7 @@ comparar). **Não é sugestão de D-LIST.**
 | `data/input/vendas.parquet` (ou `2024.xlsx`, `2025.xlsx`...) | gestor, quinzenal |
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
 | `data/input/export.xlsx` | mercado (Nielsen) |
-| `data/output/dlist_qlik.xlsx` | **gerado**: o que o Qlik lê |
+| `data/output/dlist_qlik.xlsx` e `data/output/qlik/` | **gerado**: o que o Qlik lê |
 | `data/output/*.parquet` | **gerado**: o que a tela lê (classificação, vendas mensais e mercado) |
 
 Nada dentro de `data/` vai para o git. Em produção os parquets vêm de uma pasta de rede (CIFS):
@@ -150,7 +171,7 @@ app/
   sales.py         elegibilidade e limpeza das vendas
   maturity.py      primeira venda e fase de maturação
   metrics.py       venda, margem e unidades no ano móvel
-  classify.py      camadas 1 e 2 e as listas
+  classify.py      etapas 1 e 2: quadrante, prioridade e a lista de D-LIST
   market.py        camada 3: mercado
   stock.py         estoque: itens ativos e valor parado
   dossie.py        as tabelas de um item (subgrupo, mercado, meses)
@@ -168,5 +189,5 @@ tests/             testes automáticos
 ```
 
 Os números da regra ficam em constantes no topo de cada arquivo: `maturity.py` (90 dias, reentrada
-em 6 meses, mínimo de 3 meses de avaliação), `classify.py` (25%, mínimo de 3 itens, quartil),
-`market.py` (top 10% do mercado) e `novos.py` (janela de 6 meses, 2 meses para alerta).
+em 6 meses), `classify.py` (25%, mínimo de 3 itens, quartil) e `novos.py` (janela de 6 meses,
+2 meses para alerta).

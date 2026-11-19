@@ -1,0 +1,10 @@
+# Configuração da tela. Para o servidor, o endereço e a porta vêm da linha de comando
+# (veja deploy/README.md).
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "viewer"

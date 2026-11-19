@@ -12,7 +12,7 @@ cadastro). Reentrada no mix (6 meses sem vender) conta como entrada nova.
 import numpy as np
 import pandas as pd
 
-from app.maturity import CHAVE, EM_MATURACAO, MADURO, POUCOS_DADOS
+from app.maturity import CHAVE, EM_MATURACAO, MADURO
 
 JANELA_NOVOS_MESES = 6  # "novo" = começou a vender nos últimos 6 meses
 MIN_MESES_ALERTA = 2  # meses de venda (depois do 1º, parcial) para avaliar o ritmo
@@ -22,10 +22,9 @@ PIOR_FRACAO = 0.25  # mesmo corte da prioridade alta: pior quartil
 SUBGRUPO = ["bandeira", "grupo", "subgrupo"]
 
 EM_MATURACAO_SIT = "Em maturação"
-EM_AVALIACAO_SIT = "Em avaliação (poucos meses)"
 BOA_SIT = "Boa performance"
 D_LIST_SIT = "Sugestão de D-LIST"
-ORDEM_SITUACOES = [EM_MATURACAO_SIT, EM_AVALIACAO_SIT, BOA_SIT, D_LIST_SIT]
+ORDEM_SITUACOES = [EM_MATURACAO_SIT, BOA_SIT, D_LIST_SIT]
 
 
 def _inicio_mes(data: pd.Timestamp) -> pd.Timestamp:
@@ -40,10 +39,9 @@ def marcar_novos(classificacao: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFra
     situacao = np.select(
         [
             df["estado"] == EM_MATURACAO,
-            df["estado"] == POUCOS_DADOS,
             df["sugerido_dlist"],
         ],
-        [EM_MATURACAO_SIT, EM_AVALIACAO_SIT, D_LIST_SIT],
+        [EM_MATURACAO_SIT, D_LIST_SIT],
         default=BOA_SIT,
     )
     df["situacao_novo"] = np.where(df["novo_6m"], situacao, "")
@@ -68,7 +66,7 @@ def _ritmo_dos_novos(serie: pd.DataFrame, primeira_venda: pd.DataFrame) -> pd.Da
 
 def marcar_alertas(classificacao: pd.DataFrame, serie: pd.DataFrame) -> pd.DataFrame:
     """Acrescenta `alerta_maturacao` e `alerta_motivo` aos itens que ainda não podem ser
-    analisados (em maturação ou com poucos meses).
+    analisados (em maturação, com menos de 90 dias de venda).
 
     O item entra em alerta se, desde que começou a vender, está no pior quartil do subgrupo
     em unidades por mês E em margem % (a mesma régua da prioridade alta), comparado com os
@@ -76,7 +74,7 @@ def marcar_alertas(classificacao: pd.DataFrame, serie: pd.DataFrame) -> pd.DataF
     `MIN_COMPARAVEIS` itens maduros para comparar.
     """
     df = classificacao.copy()
-    ainda_nao_analisado = df["estado"].isin([EM_MATURACAO, POUCOS_DADOS])
+    ainda_nao_analisado = df["estado"] == EM_MATURACAO
     ritmo = _ritmo_dos_novos(serie, df.loc[ainda_nao_analisado, CHAVE + ["primeira_venda"]])
     df = df.merge(ritmo, on=CHAVE, how="left")
 

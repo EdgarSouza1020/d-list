@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.curves import abc_classes
-from app.maturity import EM_MATURACAO, MADURO, POUCOS_DADOS
+from app.maturity import EM_MATURACAO, MADURO
 
 SUBGRUPO = ["bandeira", "grupo", "subgrupo"]
 
@@ -28,10 +28,11 @@ PERCENTIS = {
 }
 
 COLUNAS_SUBGRUPO = [
-    "skus_no_subgrupo", "subgrupo_venda_mediana", "subgrupo_qtde_mediana",
-    "subgrupo_margem_mediana", "posicao_venda_subgrupo", "posicao_margem_subgrupo",
-    "subgrupo_venda_mediana_mes", "subgrupo_qtde_mediana_mes", "subgrupo_margem_mediana_mes",
+    "skus_no_subgrupo", "posicao_venda_subgrupo", "decil_venda_subgrupo",
+    "posicao_margem_subgrupo", "subgrupo_venda_mediana_mes", "subgrupo_qtde_mediana_mes",
+    "subgrupo_margem_pct",
 ]
+DECIS = 10
 
 ESTRELA = "estrela"
 NICHO = "nicho"
@@ -45,9 +46,17 @@ ROTULOS_QUADRANTE = {
     ATENCAO: "Atenção",
     D_LIST: "D-List",
     EM_MATURACAO: "Em maturação",
-    POUCOS_DADOS: "Poucos meses de venda",
     SEM_COMPARAVEIS: "Sem comparáveis",
 }
+
+
+def decil(posicao: pd.Series, total) -> pd.Series:
+    """Decil de 1 (melhores) a 10 (piores) a partir da posição (1 = o que mais vende).
+
+    `total` é o número de itens (um valor ou uma coluna). Com menos de 10 itens alguns decis
+    ficam vazios: é normal.
+    """
+    return np.ceil(posicao * DECIS / total).astype(int)
 
 
 def _percentis(comparaveis: pd.DataFrame) -> pd.DataFrame:
@@ -64,14 +73,17 @@ def _percentis(comparaveis: pd.DataFrame) -> pd.DataFrame:
         comparaveis[coluna] = valores.groupby([comparaveis[k] for k in SUBGRUPO]).rank(
             method="min", ascending=False
         ).astype(int)
-    # Mediana do subgrupo (o mesmo corte do quadrante), para comparar com o SKU
-    comparaveis["subgrupo_venda_mediana"] = grupo["venda_media_mes"].transform("median")
-    comparaveis["subgrupo_qtde_mediana"] = grupo["qtde_media_mes"].transform("median")
-    comparaveis["subgrupo_margem_mediana"] = grupo["margem_pct"].transform("median")
+    # Margem % do subgrupo: a margem total do subgrupo no ano móvel sobre a venda total dele
+    venda_total = grupo["venda"].transform("sum")
+    comparaveis["subgrupo_margem_pct"] = (
+        grupo["margem"].transform("sum") / venda_total.where(venda_total > 0)
+    )
+    comparaveis["decil_venda_subgrupo"] = decil(
+        comparaveis["posicao_venda_subgrupo"], comparaveis["skus_no_subgrupo"]
+    )
     # Mediana (entre os itens) da mediana mensal de cada item: é o que a tela mostra
     for item, subgrupo in (("venda_mediana_mes", "subgrupo_venda_mediana_mes"),
-                           ("qtde_mediana_mes", "subgrupo_qtde_mediana_mes"),
-                           ("margem_pct_mediana_mes", "subgrupo_margem_mediana_mes")):
+                           ("qtde_mediana_mes", "subgrupo_qtde_mediana_mes")):
         comparaveis[subgrupo] = grupo[item].transform("median")
     return comparaveis
 
@@ -84,15 +96,16 @@ def _limite_de_sugestoes(skus: pd.Series) -> pd.Series:
 def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     """Acrescenta quadrante, curva ABC, prioridade e a sugestão final de D-LIST.
 
-    - Camada 1: quadrante pelo cruzamento de Venda R$ e Margem % (acima ou abaixo da mediana
-      do subgrupo).
+    - Camada 1: quadrante pelo cruzamento de Venda R$ (acima ou abaixo da mediana do subgrupo)
+      e Margem % (acima ou abaixo da margem % do subgrupo, que é a margem total dele sobre a
+      venda total).
     - Camada 2: entre os D-LIST, prioridade "alta" para quem está no pior quartil (ou pior
       terço, em subgrupo pequeno) de Unidades e de Margem % ao mesmo tempo (giro baixo e
       margem baixa não se compensam). Margem cash não entra: ela já cai junto com o giro.
-    - SKU em maturação ou com poucos meses avaliados (menos de 3) não é analisado nem entra na
-      comparação: ainda não há histórico suficiente.
+    - SKU em maturação (menos de 90 dias) não é analisado nem entra na comparação.
     - Subgrupo com menos de 3 SKUs avaliáveis não tem comparação: vira `sem_comparaveis`.
-    - O limite por subgrupo (25%, e sempre ficam 3) decide quantos viram sugestão.
+    - A lista de D-LIST (`sugerido_dlist`) é a prioridade alta, dentro do limite por subgrupo
+      (no máximo 25%, e sempre ficam 3).
     """
     df = metrics.copy()
     avaliaveis = df["estado"] == MADURO
@@ -103,17 +116,18 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     )
 
     venda_alta = df["pct_venda"] > 0.5
-    margem_alta = df["pct_margem_pct"] > 0.5
+    # Margem alta = acima da margem % do subgrupo (margem total ÷ venda total dele). Sem venda
+    # (margem vazia) ou subgrupo sem venda: a comparação é falsa, ou seja, margem baixa.
+    margem_alta = df["margem_pct"] > df["subgrupo_margem_pct"]
     df["quadrante"] = np.select(
         [
             df["estado"] == EM_MATURACAO,
-            ~avaliaveis,
             df["skus_no_subgrupo"] < MIN_PEERS,
             venda_alta & margem_alta,
             ~venda_alta & margem_alta,
             venda_alta & ~margem_alta,
         ],
-        [EM_MATURACAO, POUCOS_DADOS, SEM_COMPARAVEIS, ESTRELA, NICHO, ATENCAO],
+        [EM_MATURACAO, SEM_COMPARAVEIS, ESTRELA, NICHO, ATENCAO],
         default=D_LIST,
     )
 
@@ -131,11 +145,9 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
 
 
 def _apply_limit(df: pd.DataFrame) -> pd.Series:
-    """Dos D-LIST de cada subgrupo, fica só o número permitido, começando pelos de prioridade
-    alta e, dentro deles, pelos de menor venda."""
-    candidatos = df[df["quadrante"] == D_LIST].copy()
-    candidatos["_ordem"] = (candidatos["prioridade"] != "alta").astype(int)
-    candidatos = candidatos.sort_values(["_ordem", "pct_venda", "pct_margem_pct"])
+    """A lista de D-LIST: os itens de prioridade alta, no máximo o número permitido em cada
+    subgrupo, começando pelos de menor venda."""
+    candidatos = df[df["prioridade"] == "alta"].sort_values(["pct_venda", "pct_margem_pct"])
     posicao = candidatos.groupby(SUBGRUPO).cumcount() + 1
     limite = _limite_de_sugestoes(candidatos["skus_no_subgrupo"])
     aprovados = candidatos.index[posicao <= limite]
@@ -153,8 +165,6 @@ _DESCRICAO_QUADRANTE = {
 def _motivo(linha) -> str:
     if linha.quadrante == EM_MATURACAO:
         return "Produto novo: ainda não completou o período de maturação"
-    if linha.quadrante == POUCOS_DADOS:
-        return "Poucos meses de venda avaliados: ainda não dá para analisar o desempenho"
     if linha.quadrante == SEM_COMPARAVEIS:
         return "Subgrupo com poucos itens: não há com quem comparar"
     margem = "sem margem" if pd.isna(linha.margem_pct) else f"margem de {linha.margem_pct:.1%}"
@@ -163,39 +173,3 @@ def _motivo(linha) -> str:
         f"(vende R$ {linha.venda_media_mes:,.0f} por mês, {margem}) "
         f"em comparação com os outros {int(linha.skus_no_subgrupo)} itens do subgrupo"
     )
-
-
-LISTA_PRINCIPAL, LISTA_REVISAR, LISTA_OUTROS = "principal", "revisar", "outros"
-
-
-MERCADO_CONTESTA, MERCADO_CONFIRMA, MERCADO_IGNORA = "contesta", "confirma", "ignora"
-
-
-def add_list(classified: pd.DataFrame, mercado: str = MERCADO_CONTESTA) -> pd.DataFrame:
-    """Em qual lista cada sugestão entra (coluna `lista`).
-
-    - principal: prioridade alta (pior quartil em giro e em margem) e o mercado não impede.
-      É a lista que vai para decisão.
-    - revisar: prioridade alta, mas o mercado impede (o item vende bem lá). O problema pode ser
-      nosso (preço, exposição, ruptura): vale conferir antes de decidir.
-    - outros: as demais sugestões, que não são prioridade.
-
-    `mercado` define como o mercado entra (a tela usa isso para testar a regra):
-    - "contesta" (padrão): só o mercado dizer que o item vende bem manda para "revisar";
-    - "confirma": o mercado precisa confirmar que o item é fraco (a regra rígida de antes);
-    - "ignora": o mercado não influencia.
-    """
-    if mercado not in (MERCADO_CONTESTA, MERCADO_CONFIRMA, MERCADO_IGNORA):
-        raise ValueError(f"Modo de mercado desconhecido: {mercado}")
-    df = classified.copy()
-    alta = df["prioridade"] == "alta"
-    impede = {
-        MERCADO_CONTESTA: df["sinal_mercado"] == "contesta",
-        MERCADO_CONFIRMA: df["sinal_mercado"] != "confirma",
-        MERCADO_IGNORA: pd.Series(False, index=df.index),
-    }[mercado]
-    lista = np.select(
-        [alta & ~impede, alta & impede], [LISTA_PRINCIPAL, LISTA_REVISAR], default=LISTA_OUTROS
-    )
-    df["lista"] = np.where(df["sugerido_dlist"], lista, "")
-    return df

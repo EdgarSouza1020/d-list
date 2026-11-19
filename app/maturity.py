@@ -1,21 +1,20 @@
 """Primeira venda e estado de maturação de cada SKU, por bandeira.
 
 Regra do negócio: o produto precisa de 90 dias para performar (abastecimento das lojas e
-conhecimento do cliente). Se a primeira venda foi em jul/25, a avaliação começa em out/25.
-Se o produto saiu do mix e voltou depois de um longo intervalo, ele volta a ser novo.
+conhecimento do cliente). Se a primeira venda foi em jul/25, a avaliação começa em out/25 e,
+passados os 90 dias, o item já entra na análise. Se o produto saiu do mix e voltou depois de um
+longo intervalo, ele volta a ser novo.
 """
 
 import numpy as np
 import pandas as pd
 
 MATURATION_MONTHS = 3  # meses de espera depois da primeira venda
-MIN_EVAL_MONTHS = 3  # meses avaliados necessários para considerar o histórico suficiente
 # Meses seguidos sem nenhuma venda que indicam que o produto saiu do mix. Intervalos menores
 # (como uma ruptura do fornecedor) não zeram a contagem.
 REENTRY_GAP_MONTHS = 6
 
 EM_MATURACAO = "em_maturacao"
-POUCOS_DADOS = "poucos_dados"
 MADURO = "maduro"
 
 CHAVE = ["bandeira", "cod_produto"]
@@ -56,10 +55,9 @@ def classify_maturity(
     as_of: pd.Timestamp,
     history_start: pd.Timestamp | None = None,
     maturation_months: int = MATURATION_MONTHS,
-    min_eval_months: int = MIN_EVAL_MONTHS,
     reentry_gap_months: int = REENTRY_GAP_MONTHS,
 ) -> pd.DataFrame:
-    """Classifica cada SKU por bandeira em: em_maturacao, poucos_dados ou maduro.
+    """Classifica cada SKU por bandeira em: em_maturacao (menos de 90 dias) ou maduro.
 
     - Só meses FECHADOS contam: o mês de `as_of` está em andamento e fica de fora.
     - A avaliação começa `maturation_months` depois da primeira venda do ciclo atual.
@@ -84,9 +82,8 @@ def classify_maturity(
         [
             ~resultado["primeira_venda_confiavel"],
             resultado["meses_avaliados"] == 0,
-            resultado["meses_avaliados"] < min_eval_months,
         ],
-        [MADURO, EM_MATURACAO, POUCOS_DADOS],
+        [MADURO, EM_MATURACAO],
         default=MADURO,
     )
     return resultado

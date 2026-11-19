@@ -4,16 +4,14 @@ vendas mês a mês. É o que a tela mostra no detalhe de cada item sugerido."""
 import numpy as np
 import pandas as pd
 
-DECIS = 10
-NAO_COMPARA = ("em_maturacao", "poucos_dados", "sem_comparaveis")
+from app.classify import decil
+
+NAO_COMPARA = ("em_maturacao", "sem_comparaveis")
 
 
-def decil(posicao: pd.Series, total: int) -> pd.Series:
-    """Decil de 1 (melhores) a 10 (piores) a partir da posição (1 = o que mais vende).
-
-    Com menos de 10 itens alguns decis ficam vazios: é normal.
-    """
-    return np.ceil(posicao * DECIS / total).astype(int)
+def indice_de_preco(nosso: pd.Series, mercado: pd.Series) -> pd.Series:
+    """Price Index = nosso preço médio / preço médio do mercado x 100 (100 = igual)."""
+    return nosso / mercado.where(mercado > 0) * 100
 
 
 def tabela_subgrupo(result: pd.DataFrame, sku: pd.Series) -> pd.DataFrame:
@@ -31,8 +29,7 @@ def tabela_subgrupo(result: pd.DataFrame, sku: pd.Series) -> pd.DataFrame:
     t = result[mesmo].sort_values("venda_media_mes", ascending=False).copy()
     t["posicao"] = t["venda_media_mes"].rank(method="min", ascending=False).astype(int)
     t["decil"] = decil(t["posicao"], len(t))
-    mercado = t["mercado_preco_medio"].where(t["mercado_preco_medio"] > 0)
-    t["price_index"] = t["pmv"] / mercado * 100
+    t["price_index"] = indice_de_preco(t["pmv"], t["mercado_preco_medio"])
     t["e_este"] = t["cod_produto"] == sku["cod_produto"]
     return t.reset_index(drop=True)
 

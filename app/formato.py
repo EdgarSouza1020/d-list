@@ -6,13 +6,14 @@ import re
 import numpy as np
 import pandas as pd
 
-ROTULO_LISTA = {"principal": "Principal", "revisar": "Revisar", "outros": "Outros"}
-ROTULO_MERCADO = {
-    "confirma": "Também é fraco no mercado",
-    "contesta": "Vende bem no mercado",
-    "neutro": "Mercado neutro",
-    "sem_dado": "Sem dado de mercado",
-}
+AJUDA_MERCADO = (
+    "Como o item vai no mercado (Scantrack), pela curva ABC dele dentro da categoria, que mede "
+    "o faturamento:\n"
+    "• Curva A = boa performance: junto com os outros A, faz 80% do faturamento da categoria.\n"
+    "• Curva B = performance razoável: até 95% do faturamento.\n"
+    "• Curva C = baixa performance: o resto, a cauda da categoria.\n"
+    "• Sem dado de mercado: o código de barras não aparece na pesquisa."
+)
 
 # Decil 1 (melhores) a 10 (piores): do verde ao vermelho
 PALETA_DECIL = [
@@ -23,15 +24,19 @@ CORES_CURVA = {"A": "#c6efce", "B": "#ffeb9c", "C": "#ffc7ce"}
 CORES_MIX = {"sim": "#c6efce", "não": "#ededed"}
 _TEXTO = "color: #000; font-weight: 600; text-align: center"
 
-COL_VENDA = "Venda no ano móvel (últimos 12 meses) (R$)"
-COL_VAR_NOSSA = "Var. % da nossa venda (vs ano anterior)"
-COL_VAR_MERCADO = "Var. % do mercado (vs ano anterior)"
+COL_VAR_NOSSA = "Var. % da nossa venda (ano móvel vs 12 meses anteriores)"
+COL_VAR_MERCADO = "Var. % do mercado (período do mercado vs ano anterior)"
 MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
 
 
 def mes_ano(data: pd.Timestamp) -> str:
     """'out/2026'."""
     return f"{MESES[data.month - 1]}/{data.year}"
+
+
+def mes_ano_curto(data: pd.Timestamp) -> str:
+    """'out/26'."""
+    return f"{MESES[data.month - 1]}/{str(data.year)[2:]}"
 
 
 def periodo_interno(mes_referencia: pd.Timestamp) -> dict[str, str]:
@@ -41,6 +46,7 @@ def periodo_interno(mes_referencia: pd.Timestamp) -> dict[str, str]:
     inicio = fim - pd.DateOffset(months=11)
     return {
         "ano_movel": f"{mes_ano(inicio)} a {mes_ano(fim)}",
+        "ano_movel_curto": f"{mes_ano_curto(inicio)} a {mes_ano_curto(fim)}",
         "ano_anterior": f"{mes_ano(inicio - pd.DateOffset(months=12))} a "
                         f"{mes_ano(fim - pd.DateOffset(months=12))}",
     }
@@ -49,6 +55,11 @@ def periodo_interno(mes_referencia: pd.Timestamp) -> dict[str, str]:
 def _milhar(texto: str) -> str:
     """'1,234.5' (formato americano) -> '1.234,5'."""
     return texto.replace(",", "@").replace(".", ",").replace("@", ".")
+
+
+def rotulo_mercado(performance: str, curva) -> str:
+    """'Boa performance no mercado | Curva A'. Sem dado, só o texto."""
+    return performance if pd.isna(curva) else f"{performance} | Curva {curva}"
 
 
 def inteiro(valor: float) -> str:
@@ -97,10 +108,53 @@ _DESTAQUE = "background-color: #ffe699; color: #000; font-weight: 700"
 _ABAIXO = "color: #c0141f; font-weight: 600"
 
 
-def estilo_subgrupo(sub: pd.DataFrame):
+def rotulos_subgrupo(periodo: str) -> dict[str, str]:
+    """Os nomes das colunas da tabela do subgrupo. `periodo` é o ano móvel em texto curto (por
+    exemplo 'nov/25 a out/26'): vai nos cabeçalhos para ninguém ter dúvida do que está vendo."""
+    ano = f"ano móvel {periodo}"
+    return {
+        "venda": f"Venda total – {ano} (R$)",
+        "qtde": f"Qtde. total vendida – {ano}",
+        "margem": f"Margem % total – {ano}",
+        "margem_sub": "Margem % do subgrupo",
+        "meses": "Meses com venda (no ano móvel)",
+        "venda_med": f"Mediana venda/mês – {ano} (R$)",
+        "venda_sub": "Mediana do subgrupo: venda/mês (R$)",
+        "qtde_med": f"Mediana unidades/mês – {ano}",
+        "qtde_sub": "Mediana do subgrupo: unidades/mês",
+        "preco": f"Preço médio – {ano} (R$)",
+    }
+
+
+def ajuda_subgrupo(periodo: str) -> dict[str, str]:
+    """O texto que aparece ao passar o mouse no cabeçalho de cada coluna."""
+    r = rotulos_subgrupo(periodo)
+    ano = f"o ano móvel ({periodo})"
+    return {
+        r["venda"]: f"Soma da venda em R$ de {ano}.",
+        r["qtde"]: f"Soma das unidades vendidas em {ano}. É o total do período, não é por mês.",
+        r["margem"]: f"Margem total ÷ venda total de {ano}. É a margem do período inteiro (os "
+        "meses que vendem mais pesam mais). É a margem que decide o quadrante.",
+        r["margem_sub"]: "Margem total ÷ venda total do subgrupo no mesmo ano móvel (todos os "
+        "itens comparados somados).",
+        r["meses"]: "Quantos meses do ano móvel o item teve venda.",
+        r["venda_med"]: f"Em cada mês de {ano} com venda, olha-se a venda do mês; esta é a "
+        "mediana desses meses (o mês típico).",
+        r["venda_sub"]: "Mediana, entre os itens do subgrupo, da coluna de mediana mensal.",
+        r["qtde_med"]: "Mediana das unidades vendidas por mês (só meses com venda).",
+        r["qtde_sub"]: "Mediana, entre os itens do subgrupo, da coluna de mediana mensal.",
+        r["preco"]: f"Venda total ÷ unidades totais de {ano}.",
+        COL_VAR_NOSSA: "Venda do ano móvel contra a dos 12 meses anteriores.",
+        COL_VAR_MERCADO: "Faturamento do período do mercado contra o mesmo período do ano "
+        "anterior (veja o quadro de períodos no topo).",
+    }
+
+
+def estilo_subgrupo(sub: pd.DataFrame, periodo: str = "12 meses"):
     """A tabela do subgrupo (nosso) com nomes de coluna, formatos e cores. `sub` vem de
     `dossie.tabela_subgrupo`. O item em análise fica em destaque e, em vermelho, os valores
     abaixo da mediana do subgrupo."""
+    r = rotulos_subgrupo(periodo)
     t = pd.DataFrame({
         "Posição (venda)": sub["posicao"],
         "Decil (1 melhor, 10 pior)": sub["decil"],
@@ -109,17 +163,16 @@ def estilo_subgrupo(sub: pd.DataFrame):
         "Código": sub["cod_produto"],
         "Subgrupo (nosso)": sub["subgrupo"],
         "Categoria Scantrack do mercado": sub["mercado_categoria"],
-        COL_VENDA: sub["venda"],
-        "Qtde. vendida": sub["qtde"],
-        "Margem %": sub["margem_pct"],
-        "Meses com venda": sub["meses_com_venda"],
-        "Mediana venda/mês (R$)": sub["venda_mediana_mes"],
-        "Mediana de venda do subgrupo (R$)": sub["subgrupo_venda_mediana_mes"],
-        "Mediana unidades/mês": sub["qtde_mediana_mes"],
-        "Mediana de unidades do subgrupo": sub["subgrupo_qtde_mediana_mes"],
-        "Mediana margem %/mês": sub["margem_pct_mediana_mes"],
-        "Mediana de margem % do subgrupo": sub["subgrupo_margem_mediana_mes"],
-        "Preço médio (R$)": sub["pmv"],
+        r["venda"]: sub["venda"],
+        r["qtde"]: sub["qtde"],
+        r["margem"]: sub["margem_pct"],
+        r["margem_sub"]: sub["subgrupo_margem_pct"],
+        r["meses"]: sub["meses_com_venda"],
+        r["venda_med"]: sub["venda_mediana_mes"],
+        r["venda_sub"]: sub["subgrupo_venda_mediana_mes"],
+        r["qtde_med"]: sub["qtde_mediana_mes"],
+        r["qtde_sub"]: sub["subgrupo_qtde_mediana_mes"],
+        r["preco"]: sub["pmv"],
         COL_VAR_NOSSA: sub["var_venda_pct"],
         COL_VAR_MERCADO: sub["mercado_crescimento"],
         "Price Index": sub["price_index"],
@@ -138,18 +191,14 @@ def estilo_subgrupo(sub: pd.DataFrame):
         .apply(destacar, axis=1)
         .map(cor_decil, subset=["Decil (1 melhor, 10 pior)"])
         .map(cor_curva, subset=["Curva ABC"])
-        .apply(abaixo("Mediana venda/mês (R$)", "Mediana de venda do subgrupo (R$)"),
-               subset=["Mediana venda/mês (R$)"])
-        .apply(abaixo("Mediana unidades/mês", "Mediana de unidades do subgrupo"),
-               subset=["Mediana unidades/mês"])
-        .apply(abaixo("Mediana margem %/mês", "Mediana de margem % do subgrupo"),
-               subset=["Mediana margem %/mês"])
+        .apply(abaixo(r["margem"], r["margem_sub"]), subset=[r["margem"]])
+        .apply(abaixo(r["venda_med"], r["venda_sub"]), subset=[r["venda_med"]])
+        .apply(abaixo(r["qtde_med"], r["qtde_sub"]), subset=[r["qtde_med"]])
         .format({
-            "Meses com venda": inteiro, COL_VENDA: brl, "Qtde. vendida": inteiro,
-            "Margem %": percentual, "Mediana venda/mês (R$)": brl,
-            "Mediana de venda do subgrupo (R$)": brl, "Preço médio (R$)": lambda v: brl(v, 2),
-            "Mediana unidades/mês": inteiro, "Mediana de unidades do subgrupo": inteiro,
-            "Mediana margem %/mês": percentual, "Mediana de margem % do subgrupo": percentual,
+            r["venda"]: brl, r["qtde"]: inteiro, r["margem"]: percentual,
+            r["margem_sub"]: percentual, r["meses"]: inteiro, r["venda_med"]: brl,
+            r["venda_sub"]: brl, r["qtde_med"]: inteiro, r["qtde_sub"]: inteiro,
+            r["preco"]: lambda v: brl(v, 2),
             COL_VAR_NOSSA: lambda v: percentual(v, sinal=True),
             COL_VAR_MERCADO: lambda v: percentual(v, sinal=True), "Price Index": inteiro,
         }, na_rep="-")
