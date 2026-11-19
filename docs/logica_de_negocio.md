@@ -89,8 +89,7 @@ flowchart TD
     D --> E["Limite por subgrupo"]
 ```
 
-- **Pior quartil** = os 25% mais fracos do subgrupo. Subgrupo pequeno (3 a 7 itens) usa o pior
-  terço.
+- **Pior quartil** = os 25% mais fracos do subgrupo.
 - O item precisa estar no pior quartil **nos dois ao mesmo tempo**: giro baixo e margem baixa
   não se compensam.
 - **Exceção da curva A:** o item que é **curva A do subgrupo** (junto com os outros A, faz 80% da
@@ -98,7 +97,8 @@ flowchart TD
   não ocupa vaga do limite. A curva é calculada dentro do subgrupo, com a venda média por mês do
   ano móvel.
 - **Limite por subgrupo:** no máximo **25% dos itens** saem por rodada e **sempre ficam pelo
-  menos 3**. Subgrupo com menos de 3 itens comparáveis não é analisado.
+  menos 3**. **Subgrupo com menos de 15 itens comparáveis não é analisado**: poucos itens não dão uma
+  comparação que justifique sugerir a saída de um deles.
 
 ### 3.5 Etapa 3: o mercado
 O mercado **não retira nem inclui** itens: é uma **informação** ao lado de cada item da lista.

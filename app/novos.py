@@ -12,12 +12,11 @@ cadastro). Reentrada no mix (6 meses sem vender) conta como entrada nova.
 import numpy as np
 import pandas as pd
 
+from app.classify import MIN_SKUS_SUBGRUPO, PIOR_FRACAO
 from app.maturity import CHAVE, EM_MATURACAO, MADURO
 
 JANELA_NOVOS_MESES = 6  # "novo" = começou a vender nos últimos 6 meses
 MIN_MESES_ALERTA = 2  # meses de venda (depois do 1º, parcial) para avaliar o ritmo
-MIN_COMPARAVEIS = 3  # itens maduros no subgrupo para ter com quem comparar
-PIOR_FRACAO = 0.25  # mesmo corte da prioridade alta: pior quartil
 
 SUBGRUPO = ["bandeira", "grupo", "subgrupo"]
 
@@ -71,7 +70,7 @@ def marcar_alertas(classificacao: pd.DataFrame, serie: pd.DataFrame) -> pd.DataF
     O item entra em alerta se, desde que começou a vender, está no pior quartil do subgrupo
     em unidades por mês E em margem % (a mesma régua da prioridade alta), comparado com os
     itens maduros do subgrupo. Exige pelo menos `MIN_MESES_ALERTA` meses de venda e
-    `MIN_COMPARAVEIS` itens maduros para comparar.
+    `MIN_SKUS_SUBGRUPO` itens maduros no subgrupo (a mesma trava da D-LIST).
     """
     df = classificacao.copy()
     ainda_nao_analisado = df["estado"] == EM_MATURACAO
@@ -93,7 +92,7 @@ def marcar_alertas(classificacao: pd.DataFrame, serie: pd.DataFrame) -> pd.DataF
     df["alerta_maturacao"] = (
         ainda_nao_analisado
         & (df["ritmo_meses"] >= MIN_MESES_ALERTA)
-        & (df["ref_itens"] >= MIN_COMPARAVEIS)
+        & (df["ref_itens"] >= MIN_SKUS_SUBGRUPO)
         & qtde_baixa
         & margem_baixa
     )

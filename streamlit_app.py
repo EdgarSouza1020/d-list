@@ -216,14 +216,15 @@ with aba_mercado:
         )
 
 with aba_meses:
-    meses = tabela_meses(serie, item, item["mes_referencia"])
-    rotulos = [mes_ano_curto(m) for m in meses["mes_ref"]]
-    if (meses["venda"] <= 0).all():
-        st.info(f"O item não teve venda nos últimos 12 meses ({periodos['ano_movel_curto']}).")
+    historico = tabela_meses(serie, item, item["mes_referencia"])
+    ano_movel = tabela_meses(serie, item, item["mes_referencia"], ultimos=12)
+    rotulos = [mes_ano_curto(m) for m in ano_movel["mes_ref"]]
+    if historico.empty or (historico["venda"] <= 0).all():
+        st.info("O item não teve venda nos meses fechados.")
     else:
-        st.caption(f"Últimos 12 meses fechados: {periodos['ano_movel_curto']}. Mês sem venda "
-                   "aparece zerado.")
-        grafico = meses.assign(**{"Mês": rotulos})
+        st.caption(f"Gráficos: últimos 12 meses fechados ({periodos['ano_movel_curto']}); mês sem "
+                   "venda aparece zerado. A tabela traz todo o histórico de venda do item.")
+        grafico = ano_movel.assign(**{"Mês": rotulos})
         eixo_x = alt.X("Mês:N", sort=rotulos, title=None, axis=alt.Axis(labelAngle=0))
         esquerda, direita = st.columns(2)
         esquerda.markdown("**Venda por mês (R$)**")
@@ -242,10 +243,14 @@ with aba_meses:
             ),
             alt="Margem percentual de cada um dos últimos 12 meses",
         )
+        historico = historico.iloc[::-1]  # o mês mais recente em cima
         exibe = pd.DataFrame({
-            "Mês": rotulos, "Venda (R$)": meses["venda"],
-            "Unidades": meses["qtde"], "Margem (R$)": meses["margem"],
-            "Margem %": meses["margem_pct"], "Preço médio (R$)": meses["pmv"],
+            "Mês": [f"{m:%m/%Y}" for m in historico["mes_ref"]],
+            "Venda (R$)": historico["venda"].to_numpy(),
+            "Unidades": historico["qtde"].to_numpy(),
+            "Margem (R$)": historico["margem"].to_numpy(),
+            "Margem %": historico["margem_pct"].to_numpy(),
+            "Preço médio (R$)": historico["pmv"].to_numpy(),
         })
         st.dataframe(
             exibe.style.format({
@@ -253,5 +258,5 @@ with aba_meses:
                 "Margem (R$)": lambda v: brl(v, 2), "Margem %": percentual,
                 "Preço médio (R$)": lambda v: brl(v, 2),
             }, na_rep="-"),
-            hide_index=True, width="stretch",
+            hide_index=True, width="stretch", height=360,
         )

@@ -127,10 +127,10 @@ subgrupo e da mesma bandeira**. As unidades vendidas ainda não entram aqui.
 do subgrupo (margem total ÷ venda total dele, no ano móvel). Só o D-List segue para a etapa 2.
 
 **Etapa 2: quartil (venda em unidades × margem %).** Entre os D-List do quadrante, avança como
-**D-LIST** quem está no pior quartil (pior terço em subgrupo de 3 a 7 itens) em **unidades e em
+**D-LIST** quem está no pior quartil em **unidades e em
 margem % ao mesmo tempo**. **Exceção:** item de **curva A do subgrupo** nunca é sugerido (fica
 no sortimento e não ocupa vaga). Travas por subgrupo: no máximo 25% dos itens saem por rodada e sempre
-ficam pelo menos 3. Subgrupo com menos de 3 itens não é analisado.
+ficam pelo menos 3. **Subgrupo com menos de 15 itens comparáveis não é analisado.**
 
 **Etapa 3: mercado** (Nielsen: canal "L4L AS Int SC" para Rede Top e "L4L C&C Int SC" para
 Preceiro). **Não decide nada**: é uma coluna na lista, pela curva ABC do item na categoria

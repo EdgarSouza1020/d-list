@@ -57,8 +57,8 @@ def test_mercado_marca_quem_esta_no_nosso_mix_e_o_subgrupo():
     assert list(t["e_este"]) == [False, False, True]
 
 
-def test_meses_do_item_sao_sempre_os_ultimos_12_com_zero_nos_meses_sem_venda():
-    serie = pd.DataFrame({
+def _serie_do_item():
+    return pd.DataFrame({
         "bandeira": ["Rede Top"] * 3 + ["Preceiro"],
         "cod_produto": "a",
         "mes_ref": pd.to_datetime(["2026-10-01", "2026-08-01", "2024-01-01", "2026-10-01"]),
@@ -66,8 +66,10 @@ def test_meses_do_item_sao_sempre_os_ultimos_12_com_zero_nos_meses_sem_venda():
         "margem": [40.0, 10.0, 9.0, 9.0],
     })
 
-    t = tabela_meses(serie, pd.Series({"bandeira": "Rede Top", "cod_produto": "a"}),
-                     pd.Timestamp("2026-10-01"))
+
+def test_ultimos_12_meses_do_item_com_zero_nos_meses_sem_venda():
+    t = tabela_meses(_serie_do_item(), pd.Series({"bandeira": "Rede Top", "cod_produto": "a"}),
+                     pd.Timestamp("2026-10-01"), ultimos=12)
 
     assert len(t) == 12
     assert t["mes_ref"].iloc[0] == pd.Timestamp("2025-11-01")  # janela de 12 meses
@@ -76,3 +78,20 @@ def test_meses_do_item_sao_sempre_os_ultimos_12_com_zero_nos_meses_sem_venda():
     outubro, setembro = t.iloc[-1], t.iloc[-2]
     assert (outubro["margem_pct"], outubro["pmv"]) == (0.2, 20.0)
     assert setembro["venda"] == 0 and pd.isna(setembro["margem_pct"])
+
+
+def test_historico_completo_vai_do_primeiro_mes_do_item_ate_o_ultimo_fechado():
+    t = tabela_meses(_serie_do_item(), pd.Series({"bandeira": "Rede Top", "cod_produto": "a"}),
+                     pd.Timestamp("2026-10-01"))
+
+    assert t["mes_ref"].iloc[0] == pd.Timestamp("2024-01-01")
+    assert t["mes_ref"].iloc[-1] == pd.Timestamp("2026-10-01")
+    assert len(t) == 34  # jan/2024 a out/2026, sem pular meses
+    assert t["venda"].sum() == 1299.0
+
+
+def test_item_sem_registro_nao_tem_historico():
+    t = tabela_meses(_serie_do_item(), pd.Series({"bandeira": "Rede Top", "cod_produto": "x"}),
+                     pd.Timestamp("2026-10-01"))
+
+    assert t.empty

@@ -34,13 +34,11 @@ def test_so_conta_como_novo_quem_comecou_nos_ultimos_6_meses():
 
 
 def _subgrupo_maduro():
-    # 8 itens maduros: no pior quartil de unidades ficam os que vendem até 20
+    # 16 itens maduros (a trava é de 15): unidades de 20 a 320 e margem de 10% a 55%
     return [
-        _item(f"m{i}", "maduro", "2020-01-01", qtde_media_mes=q, margem_pct=m)
-        for i, (q, m) in enumerate(
-            [(20, .10), (40, .20), (60, .25), (80, .30), (100, .35), (120, .30), (140, .4),
-             (160, .45)]
-        )
+        _item(f"m{i}", "maduro", "2020-01-01", qtde_media_mes=20.0 * (i + 1),
+              margem_pct=0.10 + 0.03 * i)
+        for i in range(16)
     ]
 
 

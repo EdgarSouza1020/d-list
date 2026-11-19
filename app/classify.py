@@ -11,10 +11,10 @@ from app.maturity import EM_MATURACAO, MADURO
 
 SUBGRUPO = ["bandeira", "grupo", "subgrupo"]
 
-MIN_PEERS_QUARTIL = 8  # a partir daqui, "pior quartil" faz sentido
-MIN_PEERS = 3  # abaixo disso não há com quem comparar
-PIOR_FRACAO_QUARTIL = 0.25
-PIOR_FRACAO_PEQUENO = 1 / 3  # subgrupos de 3 a 7 SKUs: o pior terço
+# Subgrupo com menos itens que isso não é analisado: poucos itens não dão uma comparação que
+# justifique sugerir a saída de um deles.
+MIN_SKUS_SUBGRUPO = 15
+PIOR_FRACAO = 0.25  # "pior quartil"
 
 MAX_SAIDA_POR_SUBGRUPO = 0.25  # no máximo 25% dos SKUs do subgrupo por rodada
 MIN_FICAM_NO_SUBGRUPO = 3  # nunca deixar o subgrupo com menos de 3 SKUs
@@ -94,17 +94,20 @@ def _limite_de_sugestoes(skus: pd.Series) -> pd.Series:
     return np.maximum(0, np.minimum(por_percentual, skus - MIN_FICAM_NO_SUBGRUPO))
 
 
-def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
+def classify_items(
+    metrics: pd.DataFrame, min_skus: int = MIN_SKUS_SUBGRUPO
+) -> pd.DataFrame:
     """Acrescenta quadrante, curva ABC, prioridade e a sugestão final de D-LIST.
 
     - Camada 1: quadrante pelo cruzamento de Venda R$ (acima ou abaixo da mediana do subgrupo)
       e Margem % (acima ou abaixo da margem % do subgrupo, que é a margem total dele sobre a
       venda total).
-    - Camada 2: entre os D-LIST, prioridade "alta" para quem está no pior quartil (ou pior
-      terço, em subgrupo pequeno) de Unidades e de Margem % ao mesmo tempo (giro baixo e
-      margem baixa não se compensam). Margem cash não entra: ela já cai junto com o giro.
+    - Camada 2: entre os D-LIST, prioridade "alta" para quem está no pior quartil de Unidades
+      e de Margem % ao mesmo tempo (giro baixo e margem baixa não se compensam). Margem cash não
+      entra: ela já cai junto com o giro.
     - SKU em maturação (menos de 90 dias) não é analisado nem entra na comparação.
-    - Subgrupo com menos de 3 SKUs avaliáveis não tem comparação: vira `sem_comparaveis`.
+    - Subgrupo com menos de `min_skus` (15) SKUs avaliáveis não é analisado: vira
+      `sem_comparaveis`.
     - A lista de D-LIST (`sugerido_dlist`) é a prioridade alta, menos os itens da curva A do
       subgrupo (exceção), dentro do limite por subgrupo (no máximo 25%, e sempre ficam 3).
     """
@@ -123,7 +126,7 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
     df["quadrante"] = np.select(
         [
             df["estado"] == EM_MATURACAO,
-            df["skus_no_subgrupo"] < MIN_PEERS,
+            df["skus_no_subgrupo"] < min_skus,
             venda_alta & margem_alta,
             ~venda_alta & margem_alta,
             venda_alta & ~margem_alta,
@@ -132,10 +135,8 @@ def classify_items(metrics: pd.DataFrame) -> pd.DataFrame:
         default=D_LIST,
     )
 
-    pequeno = df["skus_no_subgrupo"] < MIN_PEERS_QUARTIL
-    fracao = np.where(pequeno, PIOR_FRACAO_PEQUENO, PIOR_FRACAO_QUARTIL)
-    pior_margem = df["pct_margem_pct"] <= fracao
-    pior_unidades = df["pct_unidades"] <= fracao
+    pior_margem = df["pct_margem_pct"] <= PIOR_FRACAO
+    pior_unidades = df["pct_unidades"] <= PIOR_FRACAO
     df["prioridade"] = np.where(
         df["quadrante"] != D_LIST, "", np.where(pior_margem & pior_unidades, "alta", "normal")
     )
@@ -174,7 +175,7 @@ def _motivo(linha) -> str:
     if linha.quadrante == EM_MATURACAO:
         return "Produto novo: ainda não completou o período de maturação"
     if linha.quadrante == SEM_COMPARAVEIS:
-        return "Subgrupo com poucos itens: não há com quem comparar"
+        return f"Subgrupo com menos de {MIN_SKUS_SUBGRUPO} itens: não é analisado"
     margem = "sem margem" if pd.isna(linha.margem_pct) else f"margem de {linha.margem_pct:.1%}"
     return (
         f"{_DESCRICAO_QUADRANTE[linha.quadrante].capitalize()} "

@@ -51,14 +51,23 @@ def tabela_mercado(market: pd.DataFrame, result: pd.DataFrame, sku: pd.Series) -
 
 
 def tabela_meses(
-    series: pd.DataFrame, sku: pd.Series, mes_referencia: pd.Timestamp
+    series: pd.DataFrame, sku: pd.Series, mes_referencia: pd.Timestamp, ultimos: int | None = None
 ) -> pd.DataFrame:
-    """Vendas do item nos últimos 12 meses fechados (o ano móvel), sempre com os 12 meses: o mês
-    sem venda aparece com zero. `mes_referencia` é o último mês fechado."""
+    """Vendas do item mês a mês, sem pular meses (o mês sem venda aparece com zero).
+
+    Sem `ultimos`, traz todo o histórico: do primeiro mês com registro até `mes_referencia`
+    (o último mês fechado). Com `ultimos=12`, sempre os 12 últimos meses (o ano móvel).
+    """
     doitem = series[
         (series["bandeira"] == sku["bandeira"]) & (series["cod_produto"] == sku["cod_produto"])
     ].set_index("mes_ref")
-    calendario = pd.date_range(end=pd.Timestamp(mes_referencia), periods=12, freq="MS")
+    fim = pd.Timestamp(mes_referencia)
+    if ultimos:
+        calendario = pd.date_range(end=fim, periods=ultimos, freq="MS")
+    elif doitem.empty:
+        calendario = pd.DatetimeIndex([])
+    else:
+        calendario = pd.date_range(start=doitem.index.min(), end=fim, freq="MS")
     t = doitem[["venda", "qtde", "margem"]].reindex(calendario).fillna(0.0)
     t["margem_pct"] = t["margem"] / t["venda"].where(t["venda"] > 0)
     t["pmv"] = t["venda"] / t["qtde"].where(t["qtde"] > 0)
