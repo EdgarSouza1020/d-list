@@ -1,7 +1,7 @@
 # D-LIST: base quinzenal de itens para sair do sortimento
 
 O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e entrega o resultado de
-duas formas: **uma tela (Streamlit)** com os itens sugeridos e **um arquivo Excel** para o Qlik.
+duas formas: **uma tela (Streamlit)** com os itens sugeridos e **arquivos parquet** para o Qlik.
 Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (atacado).
 
 ```powershell
@@ -38,11 +38,8 @@ para referência. **Price Index** = nosso preço médio ÷ preço médio do merc
 
 ## O arquivo do Qlik
 
-Para montar as visões no Qlik, com **os mesmos números e a mesma lógica da tela**. Sai em dois
-formatos com o mesmo conteúdo, e o Qlik lê qualquer um:
-
-- `data/output/dlist_qlik.xlsx`: um Excel, uma aba por tabela;
-- `data/output/qlik/`: um parquet por tabela (mais leve e mais rápido; recomendado para o Qlik).
+Para montar as visões no Qlik, com **os mesmos números e a mesma lógica da tela**. São arquivos
+**parquet**, um por tabela, gravados em uma pasta própria (veja "Onde os arquivos são gravados").
 
 **Toda tabela tem a coluna `data_geracao`** (a data em que a informação foi gerada) na primeira
 posição.
@@ -52,8 +49,9 @@ posição.
 | `skus` | SKU × bandeira (18.780) | tudo que a tela mostra de cada item e do seu subgrupo |
 | `mercado` | item do mercado em cada categoria (158.360) | o ranking da categoria e se o item está no nosso mix |
 | `vendas_mensais` | SKU × mês (484.523) | o histórico mês a mês de cada item |
-| `lista_para_decidir` | item da D-LIST | a lista única de D-LIST, em português, para ler e filtrar no Excel |
 | `periodos` | (uma linha) | o que o ano móvel e o período do mercado cobrem |
+
+A lista de D-LIST no Qlik é o filtro `na_dlist = verdadeiro` da tabela `skus`.
 
 **Como ligar as tabelas no Qlik:** `skus` e `vendas_mensais` pela coluna `chave_sku`
 (`Rede Top|12345`). `mercado` também traz `chave_sku` quando o item está no nosso mix
@@ -98,6 +96,35 @@ posição.
 
 Para explicar a lógica a quem não é técnico, veja [docs/logica_de_negocio.md](docs/logica_de_negocio.md)
 (texto simples e diagramas).
+
+### Onde os arquivos são gravados
+O script separa dois lugares, para não misturar o que é de trabalho com o que é entregue:
+
+| Pasta | O que tem | Quem usa |
+|---|---|---|
+| `data/output/` | arquivos de trabalho: o que a tela lê e a `lista_para_decidir.xlsx` | você e a tela |
+| **pasta do Qlik** | os parquets `skus`, `mercado`, `vendas_mensais` e `periodos` | o Qlik |
+
+A pasta do Qlik é definida pela variável `D_LIST_QLIK_DIR`. Para gravar na pasta de rede:
+
+1. Copie `.env.example` para `.env` (o `.env` não vai para o git);
+2. Deixe nele a linha `D_LIST_QLIK_DIR=\\bi\Fonte de Dados\fato_dlist`;
+3. Rode `python main.py`. Os arquivos saem em `\\bi\Fonte de Dados\fato_dlist`.
+
+Sem essa variável, os parquets vão para `data/output/qlik`, bom para testar sem mexer na pasta de
+rede. Quem roda o script precisa de **permissão de escrita** na pasta do Qlik. Se o caminho não
+existir ou não puder ser escrito, o script para com uma mensagem dizendo isso (a tela e a lista em
+Excel já foram atualizadas nesse ponto).
+
+**O nome de cada arquivo leva a data de geração**: `skus_2026-11-23.parquet`,
+`mercado_2026-11-23.parquet`, `vendas_mensais_2026-11-23.parquet` e `periodos_2026-11-23.parquet`.
+Rodar de novo no mesmo dia substitui os arquivos do dia. Os de dias anteriores **ficam na pasta**: o
+Qlik escolhe qual usar (por exemplo, carregando `skus_*.parquet` e filtrando a `data_geracao` mais
+recente). Nada é apagado pelo script.
+
+Cada parquet é gravado em um arquivo temporário (`skus_2026-11-23.parquet.tmp`) e trocado no fim, então o Qlik
+nunca lê um arquivo pela metade nem confunde o temporário com uma tabela. A tabela `periodos` é a
+última a ser gravada.
 
 ---
 
@@ -155,8 +182,9 @@ comparar). **Não é sugestão de D-LIST.**
 | `data/input/vendas.parquet` (ou `2024.xlsx`, `2025.xlsx`...) | gestor, quinzenal |
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
 | `data/input/export.xlsx` | mercado (Nielsen) |
-| `data/output/dlist_qlik.xlsx` e `data/output/qlik/` | **gerado**: o que o Qlik lê |
+| pasta do Qlik (`D_LIST_QLIK_DIR`) | **gerado**: os parquets que o Qlik lê |
 | `data/output/*.parquet` | **gerado**: o que a tela lê (classificação, vendas mensais e mercado) |
+| `data/output/lista_para_decidir.xlsx` | **gerado**: a lista de D-LIST em Excel, para ler e filtrar |
 
 Nada dentro de `data/` vai para o git. Em produção os parquets vêm de uma pasta de rede (CIFS):
 veja [deploy/README.md](deploy/README.md).
@@ -169,7 +197,9 @@ veja [deploy/README.md](deploy/README.md).
 main.py            ponto de entrada (busca os arquivos do gestor, roda a análise e abre a tela)
 streamlit_app.py   a tela
 app/
-  analise.py       a análise completa e a gravação do Excel do Qlik
+  analise.py       a análise completa
+  qlik.py          as tabelas do Qlik e a gravação dos parquets na pasta publicada
+  lista.py         a lista de D-LIST em Excel para leitura
   sales.py         elegibilidade e limpeza das vendas
   maturity.py      primeira venda e fase de maturação
   metrics.py       venda, margem e unidades no ano móvel

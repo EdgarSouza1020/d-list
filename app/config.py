@@ -3,6 +3,22 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent  # a pasta do projeto (onde está o main.py)
 
+
+def carregar_env(arquivo: Path) -> None:
+    """Lê o arquivo `.env` (linhas CHAVE=valor) e define as variáveis de ambiente que ainda não
+    existem. É onde ficam as configurações de cada máquina (caminhos de rede etc.), fora do git."""
+    if not arquivo.exists():
+        return
+    for linha in arquivo.read_text(encoding="utf-8").splitlines():
+        linha = linha.strip()
+        if not linha or linha.startswith("#") or "=" not in linha:
+            continue
+        chave, valor = linha.split("=", 1)
+        os.environ.setdefault(chave.strip(), valor.strip().strip("\"'"))
+
+
+carregar_env(PROJECT_ROOT / ".env")
+
 # Em produção, a pasta de dados pode ficar fora do projeto: defina D_LIST_DATA_DIR
 DATA_DIR = Path(os.environ.get("D_LIST_DATA_DIR", PROJECT_ROOT / "data"))
 INPUT_DIR = DATA_DIR / "input"
@@ -25,9 +41,8 @@ LOJAS_GRUPO = tuple(sorted(BANDEIRA_DA_LOJA))
 ESTOQUE_PATH = INPUT_DIR / "fato_produto_unidade_estoque.parquet"
 MERCADO_PATH = INPUT_DIR / "export.xlsx"
 
-# Saídas: o arquivo que o Qlik consome e os parquets que a tela lê
-QLIK_PATH = OUTPUT_DIR / "dlist_qlik.xlsx"
-QLIK_DIR = OUTPUT_DIR / "qlik"  # os mesmos dados, um parquet por tabela
+# Arquivos de trabalho (data/output): o que a tela lê e a lista em Excel para leitura
+LISTA_PATH = OUTPUT_DIR / "lista_para_decidir.xlsx"
 RESULT_PATH = OUTPUT_DIR / "classificacao.parquet"
 SERIES_PATH = OUTPUT_DIR / "serie_mensal.parquet"
 MARKET_PATH = OUTPUT_DIR / "mercado.parquet"
@@ -47,3 +62,12 @@ FONTES = {
         "destino": ESTOQUE_PATH.name,
     },
 }
+
+# Onde o Qlik busca os dados: um parquet por tabela. É a pasta PUBLICADA, separada dos arquivos de
+# trabalho. Defina D_LIST_QLIK_DIR (no .env) com o caminho de rede, por exemplo
+# \\bi\Fonte de Dados\fato_dlist. Sem isso, grava em data/output/qlik (bom para testar).
+QLIK_DIR = Path(os.environ.get("D_LIST_QLIK_DIR", OUTPUT_DIR / "qlik"))
+# No Linux a pasta de rede é montada: com este ponto de montagem definido, o script confere (e
+# tenta montar) antes de gravar. Sem isso, uma pasta não montada seria só uma pasta vazia no
+# disco local, e os arquivos ficariam lá.
+QLIK_MOUNT_POINT = os.environ.get("D_LIST_QLIK_MOUNT_POINT")  # ex.: /mnt/bi/fato_dlist

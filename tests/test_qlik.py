@@ -1,8 +1,11 @@
 import pandas as pd
+import pytest
 
+from app import config
 from app.data_io import gravar_parquet
+from app.fetch import FetchError
 from app.qlik import (
-    SKU_COLUNAS, lista_legivel, tabela_mercado, tabela_periodos, tabela_skus,
+    SKU_COLUNAS, gravar, nome_do_arquivo, tabela_mercado, tabela_periodos, tabela_skus,
     tabela_vendas_mensais,
 )
 
@@ -23,23 +26,6 @@ def _classificacao():
     df["produto"] = ["a", "b"]
     df["curva"] = ["C", "A"]
     return df
-
-
-def test_lista_legivel_traz_so_sugeridos_na_ordem_e_com_as_medidas_da_tela():
-    df = _classificacao()
-    df["posicao_venda_subgrupo"] = [25, 2]
-    df["skus_no_subgrupo"] = [29, 29]
-
-    r = lista_legivel(df)
-
-    assert list(r["Produto"]) == ["a"]
-    assert r.loc[r.index[0], "Código do produto"] == "10"
-    primeira = r.iloc[0]
-    assert (primeira["Itens no subgrupo"], primeira["Posição em venda no subgrupo"]) == (29, 25)
-    assert primeira["Mercado"] == "Boa performance no mercado | Curva A"
-    assert primeira["Faturamento do item no mercado – 52 semanas (R$)"] == 1234
-    assert "Lista" not in r.columns
-    assert "Mediana venda R$/mês (subgrupo)" in r.columns
 
 
 def test_skus_tem_todas_as_colunas_com_nomes_claros():
@@ -85,6 +71,81 @@ def test_periodos_descrevem_o_ano_movel_e_o_mercado():
     assert r["ano_movel"] == "nov/2025 a out/2026"
     assert r["ano_anterior"] == "nov/2024 a out/2025"
     assert r["mercado_periodo"] == "últimas 52 semanas, até a semana 45 (08/11/26)"
+
+
+def _abas():
+    return {
+        "skus": pd.DataFrame({"a": [1, 2]}),
+        "periodos": pd.DataFrame({"b": [1]}),
+        "mercado": pd.DataFrame({"c": [3]}),
+    }
+
+
+def test_gravar_cria_um_parquet_por_tabela_com_a_data_de_geracao(tmp_path):
+    destino = tmp_path / "fato_dlist"
+
+    gravar(_abas(), pd.Timestamp("2026-11-23 15:30"), destino)
+
+    assert sorted(p.name for p in destino.iterdir()) == [
+        "mercado_2026-11-23.parquet", "periodos_2026-11-23.parquet", "skus_2026-11-23.parquet",
+    ]
+    skus = pd.read_parquet(destino / "skus_2026-11-23.parquet")
+    assert list(skus.columns) == ["data_geracao", "a"]
+    assert (skus["data_geracao"] == pd.Timestamp("2026-11-23")).all()  # só a data
+
+
+def test_gravar_nao_deixa_temporario_nem_arquivo_que_o_qlik_confunda_com_parquet(tmp_path):
+    destino = tmp_path / "fato_dlist"
+
+    gravar(_abas(), pd.Timestamp("2026-11-23 08:00"), destino)
+    gravar(_abas(), pd.Timestamp("2026-11-23 17:00"), destino)  # de novo no mesmo dia
+
+    assert not list(destino.glob("*.tmp"))
+    assert len(list(destino.glob("*.parquet"))) == 3  # os do dia foram substituídos
+
+
+def test_dias_diferentes_geram_arquivos_diferentes_e_os_antigos_ficam(tmp_path):
+    destino = tmp_path / "fato_dlist"
+
+    gravar(_abas(), pd.Timestamp("2026-11-23"), destino)
+    gravar(_abas(), pd.Timestamp("2026-11-24"), destino)
+
+    assert (destino / "skus_2026-11-23.parquet").exists()
+    assert (destino / "skus_2026-11-24.parquet").exists()
+    assert len(list(destino.glob("skus_*.parquet"))) == 2  # o Qlik filtra pelo padrão do nome
+
+
+def test_nome_do_arquivo_leva_a_data_de_geracao():
+    assert nome_do_arquivo("skus", pd.Timestamp("2026-11-23 15:30")) == "skus_2026-11-23.parquet"
+
+
+def test_gravar_usa_a_pasta_configurada_por_padrao(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "QLIK_DIR", tmp_path / "configurada")
+
+    gravar(_abas(), pd.Timestamp("2026-11-23"))
+
+    assert (tmp_path / "configurada" / "skus_2026-11-23.parquet").exists()
+
+
+def test_gravar_nao_escreve_nada_se_a_pasta_de_rede_nao_esta_montada(tmp_path, monkeypatch):
+    def nao_monta(_ponto):
+        raise FetchError("Não consegui montar /mnt/bi/fato_dlist")
+
+    monkeypatch.setattr(config, "QLIK_DIR", tmp_path / "ponto_de_montagem")
+    monkeypatch.setattr("app.qlik.ensure_mounted", nao_monta)
+
+    with pytest.raises(SystemExit, match="não está disponível"):
+        gravar(_abas(), pd.Timestamp("2026-11-23"))
+
+    assert not (tmp_path / "ponto_de_montagem").exists()
+
+
+def test_gravar_explica_quando_a_pasta_nao_pode_ser_escrita(tmp_path):
+    arquivo = tmp_path / "isto_e_um_arquivo"
+    arquivo.write_text("x")
+
+    with pytest.raises(SystemExit, match="Não consegui gravar o arquivo do Qlik"):
+        gravar(_abas(), pd.Timestamp("2026-11-23"), arquivo / "fato_dlist")
 
 
 def test_parquet_e_gravado_de_uma_vez_e_sem_deixar_temporario(tmp_path):

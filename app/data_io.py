@@ -17,8 +17,9 @@ def list_input_files(directory: Path, pattern: str) -> list[Path]:
 
 
 def temporario(destino: Path) -> Path:
-    """Nome do arquivo temporário ao lado do destino: 'a.xlsx' -> 'a.tmp.xlsx'."""
-    return destino.with_name(f"{destino.stem}.tmp{destino.suffix}")
+    """Nome do arquivo temporário ao lado do destino: 'a.parquet' -> 'a.parquet.tmp'. Não termina
+    em .parquet, então quem carrega '*.parquet' da pasta (o Qlik) nunca o pega pela metade."""
+    return destino.with_name(destino.name + ".tmp")
 
 
 def gravar_parquet(tabela: pd.DataFrame, destino: Path) -> None:
