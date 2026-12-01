@@ -97,6 +97,10 @@ A lista de D-LIST no Qlik é o filtro `na_dlist = verdadeiro` da tabela `skus`.
 Para explicar a lógica a quem não é técnico, veja [docs/logica_de_negocio.md](docs/logica_de_negocio.md)
 (texto simples e diagramas).
 
+**Para montar as visões no Qlik** e chegar nos mesmos números da tela (qual arquivo, qual coluna e
+como calcular, passo a passo, com um exemplo para conferir), veja
+[docs/guia_qlik_passo_a_passo.md](docs/guia_qlik_passo_a_passo.md).
+
 ### Onde os arquivos são gravados
 O script separa dois lugares, para não misturar o que é de trabalho com o que é entregue:
 
