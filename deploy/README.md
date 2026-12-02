@@ -76,6 +76,18 @@ mais de 2 dias, registra um aviso no log.
 - O Qlik lê os parquets de `D_LIST_QLIK_DIR`. Se essa pasta não puder ser escrita, o script para
   com uma mensagem clara e código de saída diferente de zero.
 
+## 4b. Relatórios mensais por e-mail
+Para gerar os relatórios todo dia 10 (cron, 7h):
+```
+0 7 10 * * cd /opt/d-list && .venv/bin/python main.py --so-calcular --relatorios
+```
+O comando calcula e grava, em `D_LIST_RELATORIOS_DIR/AAAA-MM/`, um Excel e um HTML por comprador, os
+da diretoria e o `manifest.csv`. **O script não envia e-mail.** O envio é um passo à parte (n8n,
+Outlook ou o que a TI preferir): para cada linha do `manifest.csv`, mandar para `email`, com o
+`assunto`, o corpo em `corpo_html` e o `anexo` (os dois arquivos estão na mesma pasta). Preencha os
+endereços em `data/contatos.csv` (colunas `nome` e `email`, mais uma linha `Diretoria`). Pule as
+linhas com `itens_sugeridos = 0`, se não quiser avisar quem não tem sugestão.
+
 ## 5. A tela (Streamlit)
 ```bash
 .venv/bin/streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8501

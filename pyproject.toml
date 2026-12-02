@@ -1,6 +1,8 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# o openpyxl avisa que ignora barras de dados ao LER um Excel; só os testes leem
+filterwarnings = ["ignore:.*extension is not supported.*:UserWarning"]
 
 [tool.pylint.main]
 ignore-paths = ["^\\.venv/.*", "^venv/.*"]

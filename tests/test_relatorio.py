@@ -1,0 +1,170 @@
+import pandas as pd
+import pytest
+from openpyxl import load_workbook
+
+from app.relatorio import (
+    corpo_email, dados_comprador, gerar_todos, ler_contatos, tabela_itens,
+)
+
+GERACAO = pd.Timestamp("2026-12-10 08:00")
+
+
+def _item(cod, comprador, sugerido=True, quadrante="d_list", estoque=100.0, venda=1000.0,
+          bandeira="Rede Top", departamento="Bebidas", alerta=False, produto=None):
+    return {
+        "chave_sku": f"{bandeira}|{cod}", "bandeira": bandeira, "cod_produto": cod,
+        "cod_barras": f"789{cod}", "produto": produto or f"Produto {cod}",
+        "departamento": departamento, "grupo": "g", "subgrupo": "Sub", "comprador": comprador,
+        "gerente": "Gerente", "sugerido_dlist": sugerido, "quadrante": quadrante,
+        "alerta_maturacao": alerta,
+        "alerta_motivo": "Vende pouco desde que entrou" if alerta else "",
+        "primeira_venda": pd.Timestamp("2026-09-01"), "valor_estoque": estoque, "venda": venda,
+        "estoque_total": 10.0, "lojas_ativas": 5.0, "skus_no_subgrupo": 20.0,
+        "posicao_venda_subgrupo": 18.0, "decil_venda_subgrupo": 9.0, "curva": "C",
+        "venda_mediana_mes": 100.0, "subgrupo_venda_mediana_mes": 400.0,
+        "qtde_mediana_mes": 2.0, "subgrupo_qtde_mediana_mes": 8.0, "margem_pct": 0.10,
+        "subgrupo_margem_pct": 0.20, "performance_mercado": "Boa performance no mercado",
+        "mercado_curva": "A", "mercado_valor": 5000.0,
+        "mercado_periodo": "ult 52 sem - até s45 08/11/26",
+        "mes_referencia": pd.Timestamp("2026-11-01"),
+    }
+
+
+def _resultado():
+    return pd.DataFrame([
+        _item("1", "Ana Souza", estoque=300.0, venda=3000.0),
+        _item("2", "Ana Souza", estoque=100.0, venda=1000.0, departamento="Limpeza"),
+        _item("3", "Ana Souza", sugerido=False, quadrante="estrela", estoque=999.0),
+        _item("4", "Ana Souza", sugerido=False, quadrante="em_maturacao", alerta=True),
+        _item("5", "Bia Lima", estoque=50.0, venda=500.0, bandeira="Preceiro"),
+        _item("6", "Caio Dias", sugerido=False, quadrante="nicho"),
+        _item("7", "Sem informação", estoque=70.0, venda=700.0),
+    ])
+
+
+def test_gera_um_arquivo_por_comprador_mais_o_da_diretoria_e_o_manifest(tmp_path):
+    pasta = gerar_todos(_resultado(), tmp_path, GERACAO, contatos=tmp_path / "nao_existe.csv")
+
+    assert pasta == tmp_path / "2026-12"
+    arquivos = sorted(p.name for p in pasta.glob("*.xlsx"))
+    assert arquivos == [
+        "D-LIST 2026-12 - Comprador - Ana Souza.xlsx",
+        "D-LIST 2026-12 - Comprador - Bia Lima.xlsx",
+        "D-LIST 2026-12 - Comprador - Caio Dias.xlsx",  # sem sugestão, mas recebe o relatório
+        "D-LIST 2026-12 - Diretoria.xlsx",
+    ]  # "Sem informação" não tem a quem enviar
+    assert len(list(pasta.glob("*.html"))) == 4
+
+
+def test_manifest_traz_numeros_assunto_e_o_email_quando_ha_contatos(tmp_path):
+    contatos = tmp_path / "contatos.csv"
+    contatos.write_text("nome;email\nAna Souza;ana@empresa.com\nDiretoria;diretor@empresa.com\n",
+                        encoding="utf-8")
+
+    pasta = gerar_todos(_resultado(), tmp_path, GERACAO, contatos=contatos)
+    manifest = pd.read_csv(pasta / "manifest.csv", sep=";", encoding="utf-8-sig",
+                           keep_default_na=False).set_index("destinatario")
+
+    assert manifest.loc["Ana Souza", "email"] == "ana@empresa.com"
+    assert manifest.loc["Bia Lima", "email"] == ""
+    assert manifest.loc["Ana Souza", "itens_sugeridos"] == 2
+    assert manifest.loc["Ana Souza", "estoque_parado"] == 400.0
+    assunto = "D-LIST 12/2026: {} na sua carteira"
+    assert manifest.loc["Ana Souza", "assunto"] == assunto.format("2 itens sugeridos")
+    assert manifest.loc["Bia Lima", "assunto"] == assunto.format("1 item sugerido")
+    assert manifest.loc["Caio Dias", "itens_sugeridos"] == 0
+    assert manifest.loc["Diretoria", "email"] == "diretor@empresa.com"
+    assert manifest.loc["Diretoria", "itens_sugeridos"] == 4  # inclui quem está sem comprador
+
+
+def test_excel_do_comprador_tem_resumo_itens_alertas_e_como_ler(tmp_path):
+    pasta = gerar_todos(_resultado(), tmp_path, GERACAO, contatos=tmp_path / "x.csv")
+
+    livro = load_workbook(pasta / "D-LIST 2026-12 - Comprador - Ana Souza.xlsx")
+
+    assert livro.sheetnames == ["Resumo", "Itens D-LIST", "Alertas de itens novos", "Como ler"]
+    resumo = livro["Resumo"]
+    assert resumo["A4"].value == "2"  # itens sugeridos
+    assert resumo["C4"].value == "R$ 400"  # estoque parado
+    itens = livro["Itens D-LIST"]
+    cabecalho = [c.value for c in itens[2]]
+    assert "Produto" in cabecalho and "Estoque (R$ a custo)" in cabecalho
+    produtos = [itens.cell(r, cabecalho.index("Produto") + 1).value for r in (3, 4, 5)]
+    assert produtos == ["Produto 1", "Produto 2", None]  # do maior para o menor estoque
+    assert livro["Alertas de itens novos"]["C3"].value == "Produto 4"
+
+
+def test_comprador_sem_sugestao_recebe_o_relatorio_com_aviso(tmp_path):
+    pasta = gerar_todos(_resultado(), tmp_path, GERACAO, contatos=tmp_path / "x.csv")
+
+    livro = load_workbook(pasta / "D-LIST 2026-12 - Comprador - Caio Dias.xlsx")
+
+    assert livro["Resumo"]["A4"].value == "0"
+    assert "Nenhum item" in livro["Resumo"]["A9"].value
+    assert livro["Itens D-LIST"]["A3"].value == "Nenhum item sugerido neste mês."
+
+
+def test_excel_da_diretoria_traz_todos_os_compradores_inclusive_sem_sugestao(tmp_path):
+    pasta = gerar_todos(_resultado(), tmp_path, GERACAO, contatos=tmp_path / "x.csv")
+
+    livro = load_workbook(pasta / "D-LIST 2026-12 - Diretoria.xlsx")
+
+    assert livro.sheetnames == ["Resumo", "Por comprador", "Por departamento", "Todos os itens",
+                                "Alertas de itens novos", "Como ler"]
+    assert livro["Resumo"]["A4"].value == "4"
+    por_comprador = {linha[0].value: linha[1].value for linha in livro["Por comprador"].iter_rows(
+        min_row=2, max_col=2)}
+    assert por_comprador == {"Ana Souza": 2, "Bia Lima": 1, "Sem informação": 1, "Caio Dias": 0}
+    todos = livro["Todos os itens"]
+    assert [c.value for c in todos[2]][:3] == ["Bandeira", "Comprador", "Gerente"]
+
+
+def test_tabela_de_itens_vem_do_maior_para_o_menor_estoque_e_formata_a_posicao():
+    lista = _resultado().query("sugerido_dlist and comprador == 'Ana Souza'")
+
+    t = tabela_itens(lista)
+
+    assert list(t["Produto"]) == ["Produto 1", "Produto 2"]
+    assert list(t["Posição no subgrupo"]) == ["18 de 20", "18 de 20"]
+    assert list(t["Mercado"]) == ["Boa performance no mercado | Curva A"] * 2
+
+
+def test_corpo_do_email_tem_nome_numeros_e_o_anexo():
+    dados = dados_comprador(_resultado().query("comprador == 'Ana Souza'"))
+    contexto = {"escopo": "Comprador: Ana Souza", "periodo": {"ano_movel": "dez/2025 a nov/2026"},
+                "geracao": GERACAO}
+
+    html = corpo_email(dados, contexto, "Olá, Ana!", "relatorio.xlsx")
+
+    for trecho in ("Olá, Ana!", "R$ 400", "relatorio.xlsx", "Produto 1",
+                   "1 item(ns) novo(s) em alerta", "dez/2025 a nov/2026"):
+        assert trecho in html
+
+
+def test_nome_de_arquivo_nao_leva_acento_nem_ponto_no_fim(tmp_path):
+    resultado = pd.DataFrame([_item("1", "Gabriel Arthur - Pad. Ind.."),
+                              _item("2", "Sérgio Carlini")])
+
+    pasta = gerar_todos(resultado, tmp_path, GERACAO, contatos=tmp_path / "x.csv")
+
+    nomes = {p.name for p in pasta.glob("*.xlsx")}
+    assert "D-LIST 2026-12 - Comprador - Gabriel Arthur - Pad. Ind.xlsx" in nomes
+    assert "D-LIST 2026-12 - Comprador - Sergio Carlini.xlsx" in nomes
+
+
+def test_contatos_aceita_ponto_e_virgula_ou_virgula_e_ignora_maiusculas(tmp_path):
+    arquivo = tmp_path / "contatos.csv"
+    arquivo.write_text("Nome,Email\nAna Souza,ana@x.com\n", encoding="utf-8")
+
+    assert ler_contatos(arquivo) == {"ana souza": "ana@x.com"}
+    assert ler_contatos(tmp_path / "nao_existe.csv") == {}
+
+
+@pytest.mark.parametrize("coluna", ["sugerido_dlist", "quadrante", "alerta_maturacao"])
+def test_dados_do_comprador_nao_alteram_o_resultado_original(coluna):
+    resultado = _resultado()
+    antes = resultado[coluna].tolist()
+
+    dados_comprador(resultado[resultado["comprador"] == "Ana Souza"])
+
+    assert resultado[coluna].tolist() == antes

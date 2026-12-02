@@ -8,6 +8,8 @@ Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (ata
 .venv\Scripts\python main.py                  # calcula (~2 min) e abre a tela
 .venv\Scripts\python main.py --sem-calculo    # só abre a tela, com o último cálculo
 .venv\Scripts\python main.py --so-calcular    # só calcula (uso do servidor)
+.venv\Scripts\python main.py --relatorios     # calcula e gera os relatórios mensais
+.venv\Scripts\python main.py --sem-calculo --relatorios   # relatórios com o último cálculo
 ```
 
 ## A tela
@@ -35,6 +37,45 @@ para referência. **Price Index** = nosso preço médio ÷ preço médio do merc
 
 > **Segurança:** a tela ainda **não tem login**. Rode-a só no seu computador ou numa rede
 > interna/VPN, nunca exposta. Veja o [deploy/README.md](deploy/README.md).
+
+## Relatórios mensais (comprador e diretoria)
+
+Uma vez por mês (por exemplo, todo dia 10) o sistema gera um **relatório por comprador** e um
+**consolidado para a diretoria**, prontos para enviar por e-mail:
+
+```powershell
+.venv\Scripts\python main.py --relatorios
+```
+
+Saída em `data/output/relatorios/AAAA-MM/` (ou em `D_LIST_RELATORIOS_DIR`):
+
+| Arquivo | O que é |
+|---|---|
+| `D-LIST AAAA-MM - Comprador - <nome>.xlsx` | o relatório de um comprador (anexo do e-mail) |
+| `D-LIST AAAA-MM - Comprador - <nome>.html` | o texto do e-mail desse comprador |
+| `D-LIST AAAA-MM - Diretoria.xlsx` e `.html` | o consolidado da diretoria e o texto do e-mail |
+| `manifest.csv` | uma linha por relatório: destinatário, e-mail, assunto, anexo, corpo, itens e estoque |
+
+**O Excel do comprador** tem 4 abas: **Resumo** (cartões com itens sugeridos, estoque parado, venda e
+% da carteira; gráficos por departamento e por performance no mercado; os maiores estoques parados),
+**Itens D-LIST** (a lista com filtros, cores de decil, curva e mercado, e em vermelho o que está
+abaixo do subgrupo), **Alertas de itens novos** e **Como ler**.
+
+**O Excel da diretoria** tem: **Resumo** (cartões, por bandeira, por comprador e o gráfico),
+**Por comprador**, **Por departamento**, **Todos os itens**, **Alertas** e **Como ler**.
+
+O sistema **não envia** o e-mail: gera os arquivos e o `manifest.csv`. Para o `manifest.csv` já vir
+com os endereços, crie `data/contatos.csv` (fora do git) com as colunas `nome` e `email`, com o nome
+do comprador exatamente como aparece no relatório e uma linha `Diretoria`:
+
+```
+nome;email
+Luciano Giacomini;luciano@empresa.com
+Diretoria;diretor@empresa.com
+```
+Comprador sem item sugerido também recebe o relatório (com o aviso "nenhum item neste mês"); quem
+envia pode pular as linhas com `itens_sugeridos = 0`. Itens sem comprador no cadastro entram no
+consolidado da diretoria, mas não geram um relatório individual.
 
 ## O arquivo do Qlik
 
@@ -203,6 +244,8 @@ streamlit_app.py   a tela
 app/
   analise.py       a análise completa
   qlik.py          as tabelas do Qlik e a gravação dos parquets na pasta publicada
+  relatorio.py     relatórios mensais: números, texto do e-mail e manifest
+  relatorio_excel.py   o desenho dos Excel (cartões, gráficos, tabelas)
   lista.py         a lista de D-LIST em Excel para leitura
   sales.py         elegibilidade e limpeza das vendas
   maturity.py      primeira venda e fase de maturação

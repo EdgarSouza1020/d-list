@@ -41,6 +41,11 @@ LOJAS_GRUPO = tuple(sorted(BANDEIRA_DA_LOJA))
 ESTOQUE_PATH = INPUT_DIR / "fato_produto_unidade_estoque.parquet"
 MERCADO_PATH = INPUT_DIR / "export.xlsx"
 
+# Relatórios mensais (um Excel por comprador e o da diretoria). Pode apontar para outra pasta.
+RELATORIOS_DIR = Path(os.environ.get("D_LIST_RELATORIOS_DIR", OUTPUT_DIR / "relatorios"))
+# E-mails de quem recebe os relatórios (colunas nome e email). Opcional; fora do git.
+CONTATOS_PATH = DATA_DIR / "contatos.csv"
+
 # Arquivos de trabalho (data/output): o que a tela lê e a lista em Excel para leitura
 LISTA_PATH = OUTPUT_DIR / "lista_para_decidir.xlsx"
 RESULT_PATH = OUTPUT_DIR / "classificacao.parquet"

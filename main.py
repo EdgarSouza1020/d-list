@@ -3,6 +3,8 @@
     python main.py                  calcula a análise e abre a tela no navegador
     python main.py --sem-calculo    só abre a tela (usa o último cálculo)
     python main.py --so-calcular    só calcula, sem abrir o navegador (para o servidor)
+    python main.py --relatorios     calcula e gera os relatórios mensais (comprador e diretoria)
+    python main.py --sem-calculo --relatorios    gera os relatórios com o último cálculo
 
 Se as pastas de rede do gestor estiverem configuradas (ver deploy/README.md), traz antes os
 arquivos mais novos.
@@ -14,7 +16,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app import analise
+import pandas as pd
+
+from app import analise, config, relatorio
 from app.fetch import FetchError, fetch_source
 
 RAIZ = Path(__file__).resolve().parent
@@ -36,6 +40,8 @@ def main() -> int:
     grupo = parser.add_mutually_exclusive_group()
     grupo.add_argument("--sem-calculo", action="store_true", help="só abre a tela")
     grupo.add_argument("--so-calcular", action="store_true", help="só calcula")
+    parser.add_argument("--relatorios", action="store_true",
+                        help="gera os relatórios mensais (um por comprador e o da diretoria)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -43,6 +49,10 @@ def main() -> int:
         if not _buscar_arquivos():
             return 1
         analise.main()
+    if args.relatorios:
+        pasta = relatorio.gerar_todos(pd.read_parquet(config.RESULT_PATH))
+        print(f"Relatórios gerados em: {pasta}")
+        return 0
     if args.so_calcular:
         return 0
 
