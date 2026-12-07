@@ -182,8 +182,9 @@ def test_item_de_curva_b_ou_c_com_prioridade_alta_continua_sendo_sugerido():
     assert r.loc[7, "sugerido_dlist"]
 
 
-def test_subgrupo_com_menos_de_15_itens_nao_e_analisado_com_a_trava_padrao():
-    pequeno = _metricas([100 - 5 * i for i in range(14)], [0.1 + 0.02 * i for i in range(14)])
+def test_subgrupo_abaixo_do_minimo_de_itens_nao_e_analisado_com_a_trava_padrao():
+    n = MIN_SKUS_SUBGRUPO - 1
+    pequeno = _metricas([100 - 5 * i for i in range(n)], [0.1 + 0.02 * i for i in range(n)])
 
     r = classify_items(pequeno)
 
@@ -192,8 +193,9 @@ def test_subgrupo_com_menos_de_15_itens_nao_e_analisado_com_a_trava_padrao():
     assert f"menos de {MIN_SKUS_SUBGRUPO} itens" in r.loc[0, "motivo"]
 
 
-def test_subgrupo_com_15_itens_ou_mais_e_analisado():
-    grande = _metricas([200 - 5 * i for i in range(15)], [0.30 - 0.01 * i for i in range(15)])
+def test_subgrupo_com_o_minimo_de_itens_ou_mais_e_analisado():
+    n = MIN_SKUS_SUBGRUPO
+    grande = _metricas([200 - 5 * i for i in range(n)], [0.30 - 0.01 * i for i in range(n)])
 
     r = classify_items(grande)
 

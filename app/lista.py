@@ -1,5 +1,5 @@
 """A lista de D-LIST para ler e filtrar no Excel (uso interno, em português). Fica em
-data/output: não vai para o Qlik, que lê a tabela `skus` (coluna `na_dlist`)."""
+data/output."""
 
 import os
 from pathlib import Path

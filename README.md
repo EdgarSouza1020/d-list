@@ -1,7 +1,7 @@
-# D-LIST: base quinzenal de itens para sair do sortimento
+﻿# D-LIST: base quinzenal de itens para sair do sortimento
 
 O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e entrega o resultado de
-duas formas: **uma tela (Streamlit)** com os itens sugeridos e **arquivos parquet** para o Qlik.
+duas formas: **uma tela (Streamlit)** com os itens sugeridos.
 Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (atacado).
 
 ### Como rodar
@@ -12,13 +12,12 @@ que `python main.py`.
 
 **Sem nenhuma opção, o `main.py` faz tudo** (leva cerca de 2 minutos):
 1. calcula a análise;
-2. grava os arquivos do Qlik na pasta configurada (`D_LIST_QLIK_DIR`);
-3. gera os relatórios de comprador e da diretoria em `data/output/relatorios/`;
-4. abre a tela no navegador.
+2. gera os relatórios de comprador e da diretoria em `data/output/relatorios/`;
+3. abre a tela no navegador.
 
 Opções, para quando você quer só uma parte (ou para o agendador do servidor):
 
-| Comando | Calcula e grava o Qlik | Gera relatórios | Abre a tela |
+| Comando | Calcula | Gera relatórios | Abre a tela |
 |---|---|---|---|
 | `python main.py` | sim | sim | sim |
 | `python main.py --so-calcular` | sim | não | não |
@@ -98,101 +97,18 @@ Comprador sem item sugerido também recebe o relatório (com o aviso "nenhum ite
 envia pode pular as linhas com `itens_sugeridos = 0`. Itens sem comprador no cadastro entram no
 consolidado da diretoria, mas não geram um relatório individual.
 
-## O arquivo do Qlik
-
-Para montar as visões no Qlik, com **os mesmos números e a mesma lógica da tela**. São arquivos
-**parquet**, um por tabela, gravados em uma pasta própria (veja "Onde os arquivos são gravados").
-
-**Toda tabela tem a coluna `data_geracao`** (a data em que a informação foi gerada) na primeira
-posição.
-
-| Tabela | Uma linha por | Para quê |
-|---|---|---|
-| `skus` | SKU × bandeira (18.780) | tudo que a tela mostra de cada item e do seu subgrupo |
-| `mercado` | item do mercado em cada categoria (158.360) | o ranking da categoria e se o item está no nosso mix |
-| `vendas_mensais` | SKU × mês (484.523) | o histórico mês a mês de cada item |
-| `periodos` | (uma linha) | o que o ano móvel e o período do mercado cobrem |
-| `funil_previo` | etapa × bandeira | quantos itens sobram depois de cada filtro que vem antes da análise (Açougue e FLV, bloqueados, pesáveis, sem venda) |
-
-A lista de D-LIST no Qlik é o filtro `na_dlist = verdadeiro` da tabela `skus`.
-
-**Como ligar as tabelas no Qlik:** `skus` e `vendas_mensais` pela coluna `chave_sku`
-(`Rede Top|12345`). `mercado` também traz `chave_sku` quando o item está no nosso mix
-(`no_nosso_mix = sim`).
-
-#### Colunas da `skus` (49)
-- **Identificação:** `chave_sku`, `mes_referencia` (último mês fechado), `bandeira`,
-  `cod_produto`, `cod_barras`, `produto`, `departamento`, `grupo`, `subgrupo`, `comprador`,
-  `gerente`.
-- **Resultado:** `na_dlist` (verdadeiro = está na lista de D-LIST), `protegido_curva_a` (verdadeiro =
-  cumpriria os critérios, mas é curva A do subgrupo e fica de fora), `quadrante`,
-  `prioridade` (`alta`/`normal`, só para o D-List), `motivo` (texto).
-- **Posição no subgrupo:** `skus_no_subgrupo`, `posicao_venda_subgrupo` (1 = melhor),
-  `decil_venda_subgrupo` (1 melhor, 10 pior), `curva_abc`, `posicao_margem_subgrupo`.
-- **Ano móvel (12 meses):** `venda_ano_movel`, `qtde_ano_movel`, `margem_pct_ano_movel`,
-  `meses_com_venda`, `venda_media_mes`.
-- **Medianas (item e subgrupo):** `venda_mediana_mes`, `subgrupo_venda_mediana_mes`,
-  `qtde_mediana_mes`, `subgrupo_qtde_mediana_mes`. A do subgrupo é a mediana entre os itens
-  comparados. `subgrupo_margem_pct` é a margem % do subgrupo (margem total ÷ venda total dele no
-  ano móvel), para comparar com `margem_pct_ano_movel`.
-- **Preço e variação:** `preco_medio`, `price_index` (100 = igual ao mercado), `var_venda_pct`
-  (nosso ano móvel contra os 12 meses anteriores), `var_mercado_pct` (mercado contra o mesmo
-  período do ano anterior).
-- **Mercado:** `performance_mercado` (Boa, Razoável ou Baixa performance no mercado, pela curva A, B
-  ou C do item na categoria; ou Sem dado de mercado),
-  `mercado_categoria`, `mercado_ranking`, `mercado_itens_categoria`, `mercado_curva`,
-  `mercado_valor`, `mercado_unidades`, `mercado_preco_medio`, `mercado_periodo`.
-- **Itens novos:** `primeira_venda`, `situacao_novo`, `alerta_maturacao` (verdadeiro = ainda não
-  analisado, mas já entre os 25% piores do subgrupo; é um aviso, não é D-List).
-- **Estoque:** `lojas_ativas`, `estoque_total`, `valor_estoque` (a custo).
-
-> A **decisão** (quadrante e prioridade) usa a venda média por mês e a margem % do ano móvel. As
-> medianas mensais são para referência e comparação com o subgrupo.
-
-#### Colunas da `mercado`
-`bandeira`, `categoria`, `cod_barras`, `item`, `periodo_mercado`, `ranking`, `itens_categoria`,
-`decil`, `curva_abc`, `faturamento`, `unidades`, `preco_medio`, `var_mercado_pct`,
-`participacao`, `no_nosso_mix` (`sim`/`não`), `subgrupo_nosso`, `chave_sku`.
-
-#### Colunas da `vendas_mensais`
-`chave_sku`, `bandeira`, `cod_produto`, `mes_ref`, `venda`, `qtde`, `margem`.
-
 Para explicar a lógica a quem não é técnico, veja [docs/logica_de_negocio.md](docs/logica_de_negocio.md)
 (texto simples e diagramas).
 
-**Para montar as visões no Qlik** e chegar nos mesmos números da tela (qual arquivo, qual coluna e
-como calcular, passo a passo, com um exemplo para conferir), veja
-[docs/guia_qlik_passo_a_passo.md](docs/guia_qlik_passo_a_passo.md).
+## Onde os arquivos são gravados
 
-### Onde os arquivos são gravados
-O script separa dois lugares, para não misturar o que é de trabalho com o que é entregue:
+| Pasta | O que tem |
+|---|---|
+| `data/output/` | arquivos de trabalho: o que a tela lê e a `lista_para_decidir.xlsx` |
+| `data/output/relatorios/` | os relatórios mensais (ou `D_LIST_RELATORIOS_DIR`) |
 
-| Pasta | O que tem | Quem usa |
-|---|---|---|
-| `data/output/` | arquivos de trabalho: o que a tela lê e a `lista_para_decidir.xlsx` | você e a tela |
-| **pasta do Qlik** | os parquets `skus`, `mercado`, `vendas_mensais` e `periodos` | o Qlik |
-
-A pasta do Qlik é definida pela variável `D_LIST_QLIK_DIR`. Para gravar na pasta de rede:
-
-1. Copie `.env.example` para `.env` (o `.env` não vai para o git);
-2. Deixe nele a linha `D_LIST_QLIK_DIR=\\bi\Fonte de Dados\fato_dlist`;
-3. Rode `python main.py`. Os arquivos saem em `\\bi\Fonte de Dados\fato_dlist`.
-
-Sem essa variável, os parquets vão para `data/output/qlik`, bom para testar sem mexer na pasta de
-rede. Quem roda o script precisa de **permissão de escrita** na pasta do Qlik. Se o caminho não
-existir ou não puder ser escrito, o script para com uma mensagem dizendo isso (a tela e a lista em
-Excel já foram atualizadas nesse ponto).
-
-**O nome de cada arquivo leva a data de geração**: `skus_2026-11-23.parquet`,
-`mercado_2026-11-23.parquet`, `vendas_mensais_2026-11-23.parquet` e `periodos_2026-11-23.parquet`.
-Rodar de novo no mesmo dia substitui os arquivos do dia. Os de dias anteriores **ficam na pasta**: o
-Qlik escolhe qual usar (por exemplo, carregando `skus_*.parquet` e filtrando a `data_geracao` mais
-recente). Nada é apagado pelo script.
-
-Cada parquet é gravado em um arquivo temporário (`skus_2026-11-23.parquet.tmp`) e trocado no fim, então o Qlik
-nunca lê um arquivo pela metade nem confunde o temporário com uma tabela. A tabela `periodos` é a
-última a ser gravada.
-
+Para mudar a pasta dos relatórios, copie `.env.example` para `.env` (o `.env` não vai para o git) e
+defina `D_LIST_RELATORIOS_DIR`.
 ---
 
 ## 2. A regra de negócio
@@ -224,7 +140,7 @@ do subgrupo (margem total ÷ venda total dele, no ano móvel). Só o D-List segu
 **D-LIST** quem está no pior quartil em **unidades e em
 margem % ao mesmo tempo**. **Exceção:** item de **curva A do subgrupo** nunca é sugerido (fica
 no sortimento e não ocupa vaga). Travas por subgrupo: no máximo 25% dos itens saem por rodada e sempre
-ficam pelo menos 3. **Subgrupo com menos de 15 itens comparáveis não é analisado.**
+ficam pelo menos 3. **Subgrupo com menos de 5 itens comparáveis não é analisado.**
 
 **Etapa 3: mercado** (Nielsen: canal "L4L AS Int SC" para Rede Top e "L4L C&C Int SC" para
 Preceiro). **Não decide nada**: é uma coluna na lista, pela curva ABC do item na categoria
@@ -249,7 +165,6 @@ comparar). **Não é sugestão de D-LIST.**
 | `data/input/vendas.parquet` (ou `2024.xlsx`, `2025.xlsx`...) | gestor, quinzenal |
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
 | `data/input/export.xlsx` | mercado (Nielsen) |
-| pasta do Qlik (`D_LIST_QLIK_DIR`) | **gerado**: os parquets que o Qlik lê |
 | `data/output/*.parquet` | **gerado**: o que a tela lê (classificação, vendas mensais e mercado) |
 | `data/output/lista_para_decidir.xlsx` | **gerado**: a lista de D-LIST em Excel, para ler e filtrar |
 
@@ -265,7 +180,6 @@ main.py            ponto de entrada (busca os arquivos do gestor, roda a anális
 streamlit_app.py   a tela
 app/
   analise.py       a análise completa
-  qlik.py          as tabelas do Qlik e a gravação dos parquets na pasta publicada
   relatorio.py     relatórios mensais: números, texto do e-mail e manifest
   relatorio_excel.py   o desenho dos Excel (cartões, gráficos, tabelas)
   lista.py         a lista de D-LIST em Excel para leitura

@@ -13,7 +13,7 @@ SUBGRUPO = ["bandeira", "grupo", "subgrupo"]
 
 # Subgrupo com menos itens que isso não é analisado: poucos itens não dão uma comparação que
 # justifique sugerir a saída de um deles.
-MIN_SKUS_SUBGRUPO = 15
+MIN_SKUS_SUBGRUPO = 5
 PIOR_FRACAO = 0.25  # "pior quartil"
 
 MAX_SAIDA_POR_SUBGRUPO = 0.25  # no máximo 25% dos SKUs do subgrupo por rodada

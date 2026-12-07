@@ -6,7 +6,7 @@ from app.config import carregar_env
 def test_env_define_variaveis_ignora_comentarios_e_aceita_caminho_de_rede(tmp_path, monkeypatch):
     monkeypatch.delenv("D_LIST_TESTE_REDE", raising=False)
     arquivo = tmp_path / ".env"
-    caminho = "\\\\bi\\Fonte de Dados\\fato_dlist"
+    caminho = "\\\\servidor\\pasta compartilhada\\relatorios"
     arquivo.write_text(f"# um comentário\n\nD_LIST_TESTE_REDE={caminho}\n", encoding="utf-8")
 
     carregar_env(arquivo)

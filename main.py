@@ -1,8 +1,8 @@
 """D-LIST: lê vendas, estoque e mercado, aplica a regra e entrega os resultados.
 
-    python main.py                   FAZ TUDO: calcula, grava os arquivos do Qlik, gera os
-                                     relatórios (comprador e diretoria) e abre a tela
-    python main.py --so-calcular     só calcula e grava os arquivos do Qlik (agendador)
+    python main.py                   FAZ TUDO: calcula, gera os relatórios (comprador e
+                                     diretoria) e abre a tela
+    python main.py --so-calcular     só calcula (agendador)
     python main.py --relatorios      calcula e gera os relatórios, sem abrir a tela (agendador
                                      do dia 10)
     python main.py --sem-calculo     só abre a tela, com o último cálculo (rápido)
@@ -55,7 +55,7 @@ def main() -> int:
     grupo.add_argument("--sem-calculo", action="store_true",
                        help="não calcula: usa o último cálculo")
     grupo.add_argument("--so-calcular", action="store_true",
-                       help="só calcula e grava os arquivos do Qlik")
+                       help="só calcula, sem relatórios e sem a tela")
     parser.add_argument("--relatorios", action="store_true",
                         help="gera os relatórios (um por comprador e o da diretoria), sem a tela")
     args = parser.parse_args()

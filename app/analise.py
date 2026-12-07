@@ -1,16 +1,15 @@
 """A análise completa: lê as bases, aplica a regra de negócio e grava o resultado.
 
 Roda por `python main.py` e leva cerca de 2 minutos. Grava os parquets que a tela
-(streamlit_app.py) lê e o arquivo do Qlik (veja app/qlik.py).
+(streamlit_app.py) e os relatórios leem.
 """
 
 import pandas as pd
 
-from app import funil, lista, qlik
+from app import funil, lista
 from app.classify import classify_items
 from app.config import (
-    FUNIL_PREVIO_PATH, INPUT_DIR, LISTA_PATH, MARKET_PATH, MERCADO_PATH, QLIK_DIR, RESULT_PATH,
-    SERIES_PATH,
+    FUNIL_PREVIO_PATH, INPUT_DIR, LISTA_PATH, MARKET_PATH, MERCADO_PATH, RESULT_PATH, SERIES_PATH,
 )
 from app.data_io import gravar_parquet, list_input_files, load_data
 from app.market import (
@@ -95,23 +94,7 @@ def main() -> None:
     # A lista para ler no Excel (uso interno)
     lista.gravar_excel(lista.lista_legivel(classificacao), LISTA_PATH)
 
-    # O que o Qlik lê: por último, porque é a pasta de rede
-    periodos_mercado = classificacao["mercado_periodo"].dropna()
-    qlik.gravar(
-        {
-            "skus": qlik.tabela_skus(classificacao),
-            "mercado": qlik.tabela_mercado(mercado, classificacao),
-            "vendas_mensais": qlik.tabela_vendas_mensais(vendas_mensais),
-            "funil_previo": qlik.tabela_funil_previo(pd.read_parquet(FUNIL_PREVIO_PATH)),
-            "periodos": qlik.tabela_periodos(
-                mes_referencia, periodos_mercado.iloc[0] if len(periodos_mercado) else None
-            ),
-        },
-        hoje,
-    )
-
     print(classificacao[classificacao["sugerido_dlist"]].groupby("bandeira").size())
-    print(f"Arquivos do Qlik gravados em: {QLIK_DIR}")
 
 
 if __name__ == "__main__":

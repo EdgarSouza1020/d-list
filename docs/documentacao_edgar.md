@@ -1,4 +1,4 @@
-D-LIST: como funciona a análise:
+﻿D-LIST: como funciona a análise:
 
 Regra geral
 
@@ -12,7 +12,7 @@ Quem entra na análise
 • Só entram itens ativos em pelo menos uma loja da bandeira. Item bloqueado em todas as lojas já saiu do sortimento. 
 • Só entram itens com código de barras real e que não sejam pesáveis (exceções definidas pelo negócio: Mercearia Doce e Bazar). 
 • Itens com menos de 90 dias de venda estão em maturação. Não são analisados nem entram na comparação. 
-• Subgrupos com menos de 15 SKUs comparáveis não são analisados.
+• Subgrupos com menos de 5 SKUs comparáveis não são analisados.
 
 As 3 camadas
 
@@ -37,4 +37,4 @@ Itens novos
 
 O que é entregue 
 • Uma lista única de D-List, com a coluna de mercado. 
-• Arquivos para o Qlik, com a data de geração no nome e dentro de cada tabela.
+• Relatórios mensais em Excel: um por comprador e um consolidado para a diretoria.

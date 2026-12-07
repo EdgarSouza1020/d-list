@@ -6,6 +6,8 @@ projeto. Serve para a tela, para os relatórios e para o e-mail.
 
 import pandas as pd
 
+from app.classify import MIN_SKUS_SUBGRUPO
+
 QUADRANTES = ("estrela", "nicho", "atencao", "d_list")
 ROTULO_QUADRANTE = {"estrela": "Estrela", "nicho": "Nicho", "atencao": "Atenção",
                     "d_list": "D-List"}
@@ -39,7 +41,8 @@ def linhas(c: dict) -> list[tuple[str, int, int]]:
     return [
         ("Itens no sortimento ativo", c["total"], 0),
         ("Fora da análise: em maturação (menos de 90 dias de venda)", c["em_maturacao"], 1),
-        ("Fora da análise: subgrupo com menos de 15 itens", c["sem_comparaveis"], 1),
+        (f"Fora da análise: subgrupo com menos de {MIN_SKUS_SUBGRUPO} itens",
+         c["sem_comparaveis"], 1),
         ("Itens analisados", c["analisados"], 0),
         ("Estrela: vende bem e dá margem", c["estrela"], 1),
         ("Nicho: vende pouco, mas dá margem", c["nicho"], 1),

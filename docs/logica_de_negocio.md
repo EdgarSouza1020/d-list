@@ -1,4 +1,4 @@
-# D-LIST: a lógica de negócio em uma página
+﻿# D-LIST: a lógica de negócio em uma página
 
 Para explicar **como o sistema decide** quais itens sugerir para sair do sortimento, sem entrar
 no código. Os diagramas abaixo estão em Mermaid: dá para colar no Excalidraw
@@ -97,7 +97,7 @@ flowchart TD
   não ocupa vaga do limite. A curva é calculada dentro do subgrupo, com a venda média por mês do
   ano móvel.
 - **Limite por subgrupo:** no máximo **25% dos itens** saem por rodada e **sempre ficam pelo
-  menos 3**. **Subgrupo com menos de 15 itens comparáveis não é analisado**: poucos itens não dão uma
+  menos 3**. **Subgrupo com menos de 5 itens comparáveis não é analisado**: poucos itens não dão uma
   comparação que justifique sugerir a saída de um deles.
 
 ### 3.5 Etapa 3: o mercado
@@ -166,18 +166,3 @@ nossa rede, então vale conferir preço, exposição e ruptura antes de decidir.
 | **Curva ABC** | A = itens que juntos fazem 80% do faturamento; B = até 95%; C = o resto |
 | **Price Index** | nosso preço médio ÷ preço médio do mercado × 100 (100 = igual) |
 | **Subgrupo** | grupo de produtos parecidos (por exemplo, Whisky): a base da comparação |
-
-## 6. O que o arquivo do Qlik entrega
-
-Um arquivo com cinco tabelas, todas com a coluna **`data_geracao`** (quando a informação foi
-gerada). Pelo Qlik dá para chegar aos mesmos resultados da tela.
-
-```mermaid
-flowchart LR
-    S["skus: uma linha por item e bandeira"] --- V["vendas_mensais: venda de cada item por mes"]
-    S --- M["mercado: ranking das categorias do mercado"]
-    S --- L["lista_para_decidir: a lista unica de D-LIST"]
-    P["periodos: o que cada periodo cobre"]
-```
-`skus` e `vendas_mensais` ligam pela coluna `chave_sku`; `mercado` liga com `skus` pelo mesmo
-`chave_sku` quando o item está no nosso mix.

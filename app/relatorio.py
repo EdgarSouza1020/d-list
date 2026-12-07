@@ -99,6 +99,7 @@ def dados_comprador(carteira: pd.DataFrame) -> dict:
         "itens_txt": inteiro(len(lista)), "estoque_txt": brl(lista["valor_estoque"].sum()),
         "venda_txt": brl(lista["venda"].sum()), "analisados_txt": inteiro(analisados),
         "pct_txt": percentual(len(lista) / analisados if analisados else 0.0),
+        "bandeiras": _por(lista, "bandeira"),
         "departamentos": _por(lista, "departamento").head(TOP_GRAFICO),
         "mercado": _por_mercado(lista),
         "top": top.assign(mercado_texto=_mercado_curto(top)),

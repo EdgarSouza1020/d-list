@@ -1,7 +1,26 @@
 import pandas as pd
 
 from app.lista import gravar_excel, lista_legivel
-from tests.test_qlik import _classificacao
+
+
+def _classificacao():
+    """Dois itens da Rede Top: um sugerido para a D-LIST e um não sugerido."""
+    colunas = [
+        "cod_barras", "departamento", "subgrupo", "comprador", "gerente", "skus_no_subgrupo",
+        "posicao_venda_subgrupo", "decil_venda_subgrupo", "venda_mediana_mes",
+        "subgrupo_venda_mediana_mes", "qtde_mediana_mes", "subgrupo_qtde_mediana_mes",
+        "margem_pct", "subgrupo_margem_pct", "lojas_ativas", "estoque_total", "valor_estoque",
+    ]
+    df = pd.DataFrame({coluna: [1, 2] for coluna in colunas})
+    df["bandeira"] = "Rede Top"
+    df["cod_produto"] = ["10", "20"]
+    df["produto"] = ["a", "b"]
+    df["curva"] = ["C", "A"]
+    df["performance_mercado"] = ["Boa performance no mercado", "Baixa performance no mercado"]
+    df["mercado_curva"] = ["A", "C"]
+    df["mercado_valor"] = [1234.4, 99.0]
+    df["sugerido_dlist"] = [True, False]
+    return df
 
 
 def test_lista_legivel_traz_so_sugeridos_e_com_as_medidas_da_tela():

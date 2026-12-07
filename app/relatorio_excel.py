@@ -7,6 +7,7 @@ import pandas as pd
 import xlsxwriter
 from xlsxwriter.utility import xl_rowcol_to_cell
 
+from app.classify import MIN_SKUS_SUBGRUPO
 from app.formato import PALETA_DECIL
 from app.funil import ROTULO_QUADRANTE, resumo_em_frase
 
@@ -35,8 +36,8 @@ COMO_LER = [
      "sistema SUGERE; a decisão é sempre de uma pessoa."),
     ("Quem é comparado com quem", "Cada item só é comparado com os outros do mesmo subgrupo e da "
      "mesma bandeira, no ano móvel (últimos 12 meses fechados). Açougue e FLV ficam de fora. "
-     "Subgrupo com menos de 15 itens comparáveis não é analisado, e item com menos de 90 dias de "
-     "venda está em maturação."),
+     f"Subgrupo com menos de {MIN_SKUS_SUBGRUPO} itens comparáveis não é analisado, e item com "
+     "menos de 90 dias de venda está em maturação."),
     ("Etapa 1: quadrante", "Venda em R$ (contra o item do meio do subgrupo) e margem % (contra a "
      "margem do subgrupo). Estrela, Nicho e Atenção ficam. Só o D-List segue."),
     ("Etapa 2: quartil", "Entre os D-List, avança quem está no pior quartil (os 25% mais fracos) "
@@ -217,14 +218,21 @@ def resumo_comprador(livro, ws, f: dict, dados: dict, contexto: dict) -> None:
         ws.merge_range(8, 0, 8, ULTIMA_COLUNA, "Nenhum item da sua carteira foi sugerido para a "
                        "D-LIST neste mês.", f["secao"])
         return
-    ws.write(8, 0, "Onde estão os itens", f["secao"])
+    ws.write(8, 0, "Por bandeira (os totais acima somam as duas)", f["secao"])
+    fim_bandeiras = tabela_pequena(ws, f, (9, 0), dados["bandeiras"], [
+        ("Bandeira", "bandeira", "txt"), ("Itens", "itens", "int"),
+        ("Estoque (R$)", "estoque", "brl"), ("Venda (R$)", "venda", "brl")])
+    linha_dep = fim_bandeiras + 1
+    ws.write(linha_dep, 0, "Onde estão os itens", f["secao"])
     departamentos = dados["departamentos"]
-    fim = tabela_pequena(ws, f, (9, 0), departamentos, [
+    fim = tabela_pequena(ws, f, (linha_dep + 1, 0), departamentos, [
         ("Departamento", "departamento", "txt"), ("Itens", "itens", "int"),
         ("Estoque (R$)", "estoque", "brl"), ("Venda (R$)", "venda", "brl")])
     _bloco_mercado(livro, ws, f, dados["mercado"], 8)
-    ocupadas = grafico_barras(livro, ws, (fim + 1, 0), (10, 9 + len(departamentos), 0, 2),
-                              "Estoque parado por departamento")
+    ocupadas = grafico_barras(
+        livro, ws, (fim + 1, 0),
+        (linha_dep + 2, linha_dep + 1 + len(departamentos), 0, 2),
+        "Estoque parado por departamento")
     inicio_top = max(fim + 1 + ocupadas, 9 + 7 + 15 + 1)  # abaixo da rosca também
     _maiores_estoques(ws, f, inicio_top, dados["top"])
     if dados["n_alertas"]:

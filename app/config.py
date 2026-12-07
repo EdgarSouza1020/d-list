@@ -68,12 +68,3 @@ FONTES = {
         "destino": ESTOQUE_PATH.name,
     },
 }
-
-# Onde o Qlik busca os dados: um parquet por tabela. É a pasta PUBLICADA, separada dos arquivos de
-# trabalho. Defina D_LIST_QLIK_DIR (no .env) com o caminho de rede, por exemplo
-# \\bi\Fonte de Dados\fato_dlist. Sem isso, grava em data/output/qlik (bom para testar).
-QLIK_DIR = Path(os.environ.get("D_LIST_QLIK_DIR", OUTPUT_DIR / "qlik"))
-# No Linux a pasta de rede é montada: com este ponto de montagem definido, o script confere (e
-# tenta montar) antes de gravar. Sem isso, uma pasta não montada seria só uma pasta vazia no
-# disco local, e os arquivos ficariam lá.
-QLIK_MOUNT_POINT = os.environ.get("D_LIST_QLIK_MOUNT_POINT")  # ex.: /mnt/bi/fato_dlist

@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from app import config, funil
+from app.classify import MIN_SKUS_SUBGRUPO
 from app.dossie import tabela_mercado, tabela_meses, tabela_subgrupo
 from app.formato import (
     AJUDA_MERCADO, ajuda_subgrupo, brl, cor_decil, estilo_subgrupo, estilo_tabela_mercado,
@@ -96,7 +97,7 @@ with st.container(border=True):
                   help=f"De {inteiro(visao['total'])} itens no sortimento ativo, "
                   f"{inteiro(visao['fora'])} ficaram de fora: {inteiro(visao['em_maturacao'])} "
                   f"em maturação e {inteiro(visao['sem_comparaveis'])} em subgrupos com menos de "
-                  "15 itens.")
+                  f"{MIN_SKUS_SUBGRUPO} itens.")
         for chave, rotulo in funil.ROTULO_QUADRANTE.items():
             st.metric(rotulo, inteiro(visao[chave]), border=True,
                       help=f"{percentual(visao[chave] / visao['analisados'])} dos itens analisados."
