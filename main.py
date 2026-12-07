@@ -7,6 +7,11 @@
                                      do dia 10)
     python main.py --sem-calculo     só abre a tela, com o último cálculo (rápido)
     python main.py --sem-calculo --relatorios    gera os relatórios com o último cálculo
+    python main.py --acompanhamento  atualiza o acompanhamento diário do estoque dos itens
+                                     aprovados (agendador diário)
+
+Os relatórios do mês também criam a planilha de aprovação (comprador e gerente marcam Aprovar ou
+Rejeitar). Sem opção, o main.py também atualiza o acompanhamento.
 
 Se as pastas de rede do gestor estiverem configuradas (ver deploy/README.md), traz antes os
 arquivos mais novos.
@@ -20,7 +25,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app import analise, config, relatorio
+from app import acompanhamento_excel, analise, aprovacao, config, relatorio, stock
 from app.fetch import FetchError, fetch_source
 
 RAIZ = Path(__file__).resolve().parent
@@ -38,9 +43,19 @@ def plano(sem_calculo: bool, so_calcular: bool, relatorios: bool) -> tuple[bool,
     return calcular, gerar_relatorios, abrir_tela
 
 
-def _buscar_arquivos() -> bool:
+def _acompanhar() -> None:
+    """Acompanhamento do estoque dos itens aprovados (comprador e gerente aprovaram)."""
+    decisoes = aprovacao.ler_decisoes()
+    pasta = acompanhamento_excel.gerar_todos(decisoes, stock.read_stock())
+    if pasta is None:
+        print("Nenhum item aprovado ainda: o acompanhamento será gerado quando houver.")
+    else:
+        print(f"Acompanhamento do estoque gerado em: {pasta}")
+
+
+def _buscar_arquivos(fontes: tuple = ("venda", "estoque")) -> bool:
     try:
-        for fonte in ("venda", "estoque"):
+        for fonte in fontes:
             for aviso in fetch_source(fonte)["avisos"]:
                 logging.warning(aviso)
     except FetchError as erro:
@@ -56,10 +71,20 @@ def main() -> int:
                        help="não calcula: usa o último cálculo")
     grupo.add_argument("--so-calcular", action="store_true",
                        help="só calcula, sem relatórios e sem a tela")
+    grupo.add_argument("--acompanhamento", action="store_true",
+                       help="só atualiza o acompanhamento diário do estoque dos itens aprovados")
     parser.add_argument("--relatorios", action="store_true",
                         help="gera os relatórios (um por comprador e o da diretoria), sem a tela")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    if args.acompanhamento:
+        if args.relatorios:
+            parser.error("--acompanhamento não se combina com --relatorios")
+        if not _buscar_arquivos(("estoque",)):
+            return 1
+        _acompanhar()
+        return 0
 
     calcular, gerar_relatorios, abrir_tela = plano(
         args.sem_calculo, args.so_calcular, args.relatorios
@@ -69,8 +94,16 @@ def main() -> int:
             return 1
         analise.main()
     if gerar_relatorios:
-        pasta = relatorio.gerar_todos(pd.read_parquet(config.RESULT_PATH))
+        resultado = pd.read_parquet(config.RESULT_PATH)
+        pasta = relatorio.gerar_todos(resultado)
         print(f"Relatórios gerados em: {pasta}")
+        planilha = aprovacao.gravar_planilha(resultado, pd.Timestamp.today())
+        if planilha:
+            print(f"Planilha de aprovação criada em: {planilha}")
+        else:
+            print("A planilha de aprovação deste mês já existe: mantida, com as respostas.")
+    if calcular and gerar_relatorios and abrir_tela:  # "faz tudo"
+        _acompanhar()
     if not abrir_tela:
         return 0
 

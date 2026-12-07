@@ -41,6 +41,8 @@ Teste: `mount /mnt/gestor && ls /mnt/gestor`. Use uma conta **somente leitura**:
 | Variável | Para que serve |
 |---|---|
 | `D_LIST_DATA_DIR` | pasta de dados (input e output). Padrão: `data/` do projeto |
+| `D_LIST_APROVACAO_DIR` | pasta compartilhada da planilha de aprovação. Padrão: `output/aprovacao` |
+| `D_LIST_ACOMPANHAMENTO_DIR` | pasta dos Excel do acompanhamento diário. Padrão: `output/acompanhamento` |
 | `D_LIST_CIFS_MOUNT_POINT` | ponto de montagem (ex.: `/mnt/gestor`) |
 | `D_LIST_SALES_SOURCE_DIR` / `D_LIST_SALES_PATTERN` | pasta e padrão do parquet quinzenal de vendas |
 | `D_LIST_STOCK_SOURCE_DIR` / `D_LIST_STOCK_PATTERN` | pasta e padrão do parquet diário de estoque |
@@ -66,6 +68,16 @@ Outlook ou o que a TI preferir): para cada linha do `manifest.csv`, mandar para 
 `assunto`, o corpo em `corpo_html` e o `anexo` (os dois arquivos estão na mesma pasta). Preencha os
 endereços em `data/contatos.csv` (colunas `nome` e `email`, mais uma linha `Diretoria`). Pule as
 linhas com `itens_sugeridos = 0`, se não quiser avisar quem não tem sugestão.
+
+## 4c. Acompanhamento diário do estoque
+Todo dia, logo depois de o gestor atualizar o estoque (cron, 8h):
+```
+0 8 * * * cd /opt/d-list && .venv/bin/python main.py --acompanhamento
+```
+O comando traz o estoque mais novo, lê as planilhas de aprovação (`D_LIST_APROVACAO_DIR`) e atualiza
+os Excel de `D_LIST_ACOMPANHAMENTO_DIR` (comprador, gerente e diretoria). Sem itens aprovados, não
+gera nada. Aponte as duas variáveis para a pasta compartilhada: o comprador e o gerente precisam
+**editar** a planilha de aprovação lá, e o usuário do script precisa de leitura e escrita nela.
 
 ## 5. A tela (Streamlit)
 ```bash

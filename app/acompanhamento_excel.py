@@ -1,0 +1,197 @@
+"""Os Excel do acompanhamento diário do estoque (comprador, gerente e diretoria) e a rotina que
+gera todos. Os números vêm de `app/acompanhamento.py`; o desenho reaproveita o dos relatórios."""
+
+from pathlib import Path
+
+import pandas as pd
+import xlsxwriter
+
+from app import acompanhamento as acomp
+from app import aprovacao, config
+from app.relatorio import SEM_COMPRADOR, _limpar_nome
+from app.relatorio_excel import (
+    AZUL, AZUL_ESCURO, DOURADO, VERMELHO, cartao, formatos, pagina, tabela_pequena, valor,
+)
+
+COR_SITUACAO = {acomp.FALTA_BLOQUEAR: "#FFEB9C", acomp.BLOQUEADO_COM_ESTOQUE: "#FFC7CE",
+                acomp.ENCERRADO: "#C6EFCE"}
+COMO_LER = [
+    ("O que é", "Acompanha, loja a loja, os itens que o comprador E o gerente aprovaram para a "
+     "D-LIST. Atualiza todo dia com o estoque do gestor."),
+    ("Ativo: falta bloquear", "O item foi aprovado, mas ainda está ativo nessa loja."),
+    ("Bloqueado com estoque", "Já bloqueado, mas ainda sobra estoque na loja (precisa escoar, "
+     "devolver ou transferir)."),
+    ("Bloqueado sem estoque", "Bloqueado e sem estoque: o item já saiu dessa loja."),
+    ("Estoque inicial e variação", "O estoque inicial é o da primeira vez que o item entrou "
+     "neste acompanhamento. A variação é o estoque de hoje menos o inicial (negativo = estoque "
+     "diminuiu)."),
+    ("Valor", "Estoque em unidades x custo unitário da loja."),
+]
+
+COLUNAS_ITEM = [
+    ("Bandeira", "bandeira", "txt", 11), ("Código", "cod_produto", "txt", 10),
+    ("Produto", "produto", "txt", 44), ("Subgrupo", "subgrupo", "txt", 24),
+    ("Comprador", "comprador", "txt", 22), ("Gerente", "gerente", "txt", 22),
+    ("Lojas", "lojas", "int", 8), ("Lojas onde falta bloquear", "falta", "int", 12),
+    ("Bloqueadas com estoque", "com_estoque", "int", 12),
+    ("Bloqueadas sem estoque", "encerradas", "int", 12),
+    ("Estoque inicial (un.)", "estoque_inicial", "int", 12), ("Estoque hoje (un.)", "estoque",
+                                                              "int", 12),
+    ("Variação (un.)", "variacao", "int", 11), ("Estoque hoje (R$ a custo)", "valor", "brl", 14),
+]
+COLUNAS_LOJA = [
+    ("Bandeira", "bandeira", "txt", 11), ("Loja", "loja", "centro", 7),
+    ("Código", "cod_produto", "txt", 10), ("Produto", "produto", "txt", 44),
+    ("Comprador", "comprador", "txt", 22), ("Situação", "situacao", "txt", 24),
+    ("Status", "status", "txt", 11), ("Estoque inicial (un.)", "estoque_inicial", "int", 12),
+    ("Estoque hoje (un.)", "estoque", "int", 12), ("Variação (un.)", "variacao", "int", 11),
+    ("Custo unitário (R$)", "custo_estoque", "dec1", 12),
+    ("Estoque hoje (R$ a custo)", "valor", "brl", 14),
+]
+COLUNAS_RESUMO = [("Itens", "itens", "int"), ("Lojas a bloquear", "falta", "int"),
+                  ("Bloqueadas com estoque", "com_estoque", "int"),
+                  ("Estoque (un.)", "estoque", "int"), ("Estoque (R$)", "valor", "brl")]
+COLUNAS_ANDAMENTO = [
+    ("Itens sugeridos", "itens", "int"), ("Comprador respondeu", "resp_comprador", "int"),
+    ("Gerente respondeu", "resp_gerente", "int"), ("Aprovados", "aprovados", "int"),
+    ("Rejeitados", "rejeitados", "int"), ("Pendentes", "pendentes", "int")]
+
+
+def _aba_tabela(livro, f: dict, nome: str, tabela: pd.DataFrame, colunas: list) -> None:
+    ws = livro.add_worksheet(nome)
+    pagina(ws, repetir_linha=0)
+    ws.set_row(0, 44)
+    for col, (titulo, campo, formato, largura) in enumerate(colunas):
+        ws.set_column(col, col, largura)
+        ws.write(0, col, titulo, f["cab"])
+        for linha, dado in enumerate(tabela[campo], start=1):
+            valor(ws, linha, col, dado, f[formato])
+    if len(tabela):
+        ws.autofilter(0, 0, len(tabela), len(colunas) - 1)
+        ws.freeze_panes(1, 3)
+        campos = [c[1] for c in colunas]
+        if "situacao" in campos:
+            col = campos.index("situacao")
+            for situacao, cor in COR_SITUACAO.items():
+                ws.conditional_format(1, col, len(tabela), col, {
+                    "type": "cell", "criteria": "==", "value": f'"{situacao}"',
+                    "format": livro.add_format({"bg_color": cor})})
+
+
+def _resumo(livro, f: dict, lojas: pd.DataFrame, titulo: str, subtitulo: str,
+            grupo: tuple | None) -> None:
+    ws = livro.add_worksheet("Resumo")
+    pagina(ws, uma_pagina=True)
+    ws.hide_gridlines(2)
+    ws.set_column(0, 0, 44)
+    ws.set_column(1, 7, 15)
+    ws.set_row(0, 38)
+    ws.set_row(1, 22)
+    ws.merge_range(0, 0, 0, 7, titulo, f["titulo"])
+    ws.merge_range(1, 0, 1, 7, subtitulo, f["subtitulo"])
+    itens = acomp.por_item(lojas)
+    for linha in (3, 4):
+        ws.set_row(linha, 26)
+    for (texto, rotulo, cor), col in zip([
+        (f"{len(itens):,}".replace(",", "."), "itens aprovados", AZUL),
+        (f"{int(itens['falta'].sum()):,}".replace(",", "."), "lojas onde falta bloquear", DOURADO),
+        (f"{int(itens['com_estoque'].sum()):,}".replace(",", "."),
+         "lojas bloqueadas com estoque", VERMELHO),
+        (f"R$ {itens['valor'].sum():,.0f}".replace(",", "."), "estoque a custo nas lojas",
+         AZUL_ESCURO),
+    ], (0, 2, 4, 6)):
+        cartao(livro, ws, (3, col), texto, rotulo, cor)
+    linha = 8
+    blocos = [("Por bandeira", "Bandeira", acomp.resumo_por(lojas, "bandeira"), "bandeira")]
+    if grupo:
+        rotulo, campo = grupo
+        blocos.append((f"Por {rotulo.lower()}", rotulo, acomp.resumo_por(lojas, campo), campo))
+    for secao, rotulo, tabela, campo in blocos:
+        ws.write(linha, 0, secao, f["secao"])
+        linha = tabela_pequena(ws, f, (linha + 1, 0), tabela,
+                               [(rotulo, campo, "txt")] + COLUNAS_RESUMO) + 1
+    ws.write(linha, 0, "Itens que pedem ação (falta bloquear ou sobra estoque)", f["secao"])
+    pedem = itens[(itens["falta"] > 0) | (itens["com_estoque"] > 0)].head(15)
+    if pedem.empty:
+        ws.write(linha + 1, 0, "Nenhum item pede ação hoje.", f["aviso"])
+        return
+    tabela_pequena(ws, f, (linha + 1, 0), pedem, [
+        ("Produto", "produto", "txt"), ("Bandeira", "bandeira", "txt"),
+        ("Lojas a bloquear", "falta", "int"), ("Bloqueadas com estoque", "com_estoque", "int"),
+        ("Estoque (un.)", "estoque", "int"), ("Estoque (R$)", "valor", "brl")])
+
+
+def _aba_como_ler(livro, f: dict) -> None:
+    ws = livro.add_worksheet("Como ler")
+    pagina(ws)
+    ws.hide_gridlines(2)
+    ws.set_column(0, 0, 30)
+    ws.set_column(1, 1, 110)
+    for i, (rotulo, texto) in enumerate(COMO_LER):
+        ws.set_row(i, 32)
+        ws.write(i, 0, rotulo, f["negrito"])
+        ws.write(i, 1, texto, f["texto"])
+
+
+def escrever(arquivo: Path, titulo: str, subtitulo: str, lojas: pd.DataFrame,
+             grupo: tuple | None = None, andamento: pd.DataFrame | None = None) -> None:
+    """Um Excel do acompanhamento. `grupo` = (rótulo, coluna) para o resumo por comprador ou
+    gerente; `andamento` traz quem já respondeu a planilha de aprovação."""
+    temporario = arquivo.with_name(f"temp_{arquivo.name}")
+    livro = xlsxwriter.Workbook(temporario)
+    f = formatos(livro)
+    _resumo(livro, f, lojas, titulo, subtitulo, grupo)
+    _aba_tabela(livro, f, "Por item", acomp.por_item(lojas), COLUNAS_ITEM)
+    _aba_tabela(livro, f, "Por loja", lojas, COLUNAS_LOJA)
+    if andamento is not None:
+        _aba_tabela(livro, f, "Aprovações", andamento, [
+            (andamento.columns[0].capitalize(), andamento.columns[0], "txt", 28)
+        ] + [(t, c, fmt, 14) for t, c, fmt in COLUNAS_ANDAMENTO])
+    _aba_como_ler(livro, f)
+    livro.close()
+    temporario.replace(arquivo)
+
+
+def _gravar(arquivo: Path, *args, **kwargs) -> bool:
+    try:
+        escrever(arquivo, *args, **kwargs)
+    except PermissionError:
+        arquivo.with_name(f"temp_{arquivo.name}").unlink(missing_ok=True)
+        print(f"Aviso: {arquivo.name} está aberto no Excel e não foi atualizado.")
+        return False
+    return True
+
+
+def gerar_todos(decisoes: pd.DataFrame, estoque: pd.DataFrame,
+                pasta: Path | None = None) -> Path | None:
+    """Gera o acompanhamento de cada comprador, de cada gerente e o da diretoria, a partir da
+    planilha de aprovação e do estoque do dia. Devolve a pasta (ou None sem itens aprovados).
+
+    Os nomes dos arquivos não levam data: o de hoje substitui o de ontem, e o comprador sempre
+    abre o mesmo arquivo."""
+    aprovados = aprovacao.aprovados(decisoes)
+    if aprovados.empty:
+        return None
+    pasta = Path(pasta or config.ACOMPANHAMENTO_DIR)
+    pasta.mkdir(parents=True, exist_ok=True)
+    lojas = acomp.por_loja(aprovados, estoque)
+    lojas = acomp.com_variacao(lojas, acomp.atualizar_historico(lojas))
+    posicao = f"Posição de {lojas['data'].max():%d/%m/%Y}"
+
+    for campo, rotulo, grupo in (("comprador", "Comprador", None),
+                                 ("gerente", "Gerente", ("Comprador", "comprador"))):
+        for nome in sorted(lojas[campo].dropna().unique(), key=str):
+            if nome == SEM_COMPRADOR or not str(nome).strip():
+                continue
+            parte = lojas[lojas[campo] == nome]
+            andamento = None
+            if campo == "gerente":
+                andamento = aprovacao.andamento(decisoes[decisoes["gerente"] == nome])
+            _gravar(pasta / f"Acompanhamento - {rotulo} - {_limpar_nome(nome)}.xlsx",
+                    f"D-LIST  ·  Acompanhamento do estoque  ·  {rotulo}: {nome}",
+                    f"Itens aprovados para a D-LIST  ·  {posicao}", parte, grupo, andamento)
+    _gravar(pasta / "Acompanhamento - Diretoria.xlsx",
+            "D-LIST  ·  Acompanhamento do estoque  ·  Diretoria",
+            f"Rede Top e Preceiro  ·  {posicao}", lojas, ("Gerente", "gerente"),
+            aprovacao.andamento(decisoes))
+    return pasta

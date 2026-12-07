@@ -43,6 +43,14 @@ MERCADO_PATH = INPUT_DIR / "export.xlsx"
 
 # Relatórios mensais (um Excel por comprador e o da diretoria). Pode apontar para outra pasta.
 RELATORIOS_DIR = Path(os.environ.get("D_LIST_RELATORIOS_DIR", OUTPUT_DIR / "relatorios"))
+# Planilha de aprovação (comprador e gerente marcam Aprovar ou Rejeitar) e acompanhamento diário
+# do estoque dos itens aprovados. Ficam em pastas compartilhadas, por isso podem ser trocadas.
+APROVACAO_DIR = Path(os.environ.get("D_LIST_APROVACAO_DIR", OUTPUT_DIR / "aprovacao"))
+ACOMPANHAMENTO_DIR = Path(
+    os.environ.get("D_LIST_ACOMPANHAMENTO_DIR", OUTPUT_DIR / "acompanhamento")
+)
+# Uma foto do estoque por dia dos itens aprovados (para mostrar a variação desde o início)
+HISTORICO_ESTOQUE_PATH = OUTPUT_DIR / "historico_estoque.parquet"
 # E-mails de quem recebe os relatórios (colunas nome e email). Opcional; fora do git.
 CONTATOS_PATH = DATA_DIR / "contatos.csv"
 

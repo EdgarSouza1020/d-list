@@ -24,6 +24,7 @@ Opções, para quando você quer só uma parte (ou para o agendador do servidor)
 | `python main.py --relatorios` | sim | sim | não |
 | `python main.py --sem-calculo` | não | não | sim |
 | `python main.py --sem-calculo --relatorios` | não | sim | não |
+| `python main.py --acompanhamento` | não | não | não (só atualiza o acompanhamento do estoque) |
 
 Em um terminal comum, use o Python do projeto: `.venv\Scripts\python main.py`. No terminal do VS Code
 basta `python main.py` (o ambiente é ativado sozinho).
@@ -100,6 +101,36 @@ consolidado da diretoria, mas não geram um relatório individual.
 Para explicar a lógica a quem não é técnico, veja [docs/logica_de_negocio.md](docs/logica_de_negocio.md)
 (texto simples e diagramas).
 
+## Aprovação e acompanhamento do estoque
+
+**1. Aprovação (todo mês).** Junto com os relatórios, o sistema cria na pasta compartilhada
+(`D_LIST_APROVACAO_DIR`, padrão `data/output/aprovacao/`) a planilha `D-LIST AAAA-MM - Aprovação.xlsx`,
+com os itens sugeridos. O **comprador** e o **gerente** marcam *Aprovar* ou *Rejeitar* nas colunas
+amarelas (lista suspensa). A coluna **Situação** calcula sozinha: **só é aprovado quando os dois
+aprovam**; um *Rejeitar* basta para rejeitar; sem resposta, fica *Pendente*. O sistema **nunca
+sobrescreve** a planilha do mês: rodar de novo mantém as respostas.
+
+**2. Acompanhamento do estoque (todo dia).** Para cada item aprovado, mostra em cada loja da bandeira
+se ele está **ativo** (falta bloquear), **bloqueado com estoque** (precisa escoar) ou **bloqueado sem
+estoque** (já saiu), com o estoque e o valor a custo, e a **variação** desde a primeira vez que o item
+entrou no acompanhamento. Usa o `fato_produto_unidade_estoque.parquet` do gestor (status, estoque e
+custo por loja), que se atualiza todo dia.
+
+```powershell
+.venv\Scripts\python main.py --acompanhamento
+```
+
+Saída em `data/output/acompanhamento/` (ou `D_LIST_ACOMPANHAMENTO_DIR`), com nomes fixos (o de hoje
+substitui o de ontem, então cada pessoa abre sempre o mesmo arquivo):
+
+| Arquivo | Para quem | O que tem |
+|---|---|---|
+| `Acompanhamento - Comprador - <nome>.xlsx` | cada comprador | resumo, itens que pedem ação, **por item** e **por loja** |
+| `Acompanhamento - Gerente - <nome>.xlsx` | cada gerente | o mesmo, com resumo por comprador e o andamento das aprovações |
+| `Acompanhamento - Diretoria.xlsx` | diretoria | tudo, com resumo por gerente e por comprador |
+
+A aba **Aprovações** (gerente e diretoria) mostra quem já respondeu a planilha e quantos itens estão
+pendentes. A foto diária do estoque fica em `data/output/historico_estoque.parquet`.
 ## Onde os arquivos são gravados
 
 | Pasta | O que tem |
@@ -166,6 +197,7 @@ comparar). **Não é sugestão de D-LIST.**
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
 | `data/input/export.xlsx` | mercado (Nielsen) |
 | `data/output/*.parquet` | **gerado**: o que a tela lê (classificação, vendas mensais e mercado) |
+| `data/output/aprovacao/` | **planilha de aprovação** de cada mês (preenchida por comprador e gerente) |
 | `data/output/lista_para_decidir.xlsx` | **gerado**: a lista de D-LIST em Excel, para ler e filtrar |
 
 Nada dentro de `data/` vai para o git. Em produção os parquets vêm de uma pasta de rede (CIFS):
@@ -182,6 +214,9 @@ app/
   analise.py       a análise completa
   relatorio.py     relatórios mensais: números, texto do e-mail e manifest
   relatorio_excel.py   o desenho dos Excel (cartões, gráficos, tabelas)
+  aprovacao.py     a planilha de aprovação (comprador e gerente) e a leitura das respostas
+  acompanhamento.py        estoque por loja dos itens aprovados
+  acompanhamento_excel.py  os Excel do acompanhamento (comprador, gerente, diretoria)
   lista.py         a lista de D-LIST em Excel para leitura
   sales.py         elegibilidade e limpeza das vendas
   maturity.py      primeira venda e fase de maturação
