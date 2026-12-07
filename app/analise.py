@@ -6,10 +6,11 @@ Roda por `python main.py` e leva cerca de 2 minutos. Grava os parquets que a tel
 
 import pandas as pd
 
-from app import lista, qlik
+from app import funil, lista, qlik
 from app.classify import classify_items
 from app.config import (
-    INPUT_DIR, LISTA_PATH, MARKET_PATH, MERCADO_PATH, QLIK_DIR, RESULT_PATH, SERIES_PATH,
+    FUNIL_PREVIO_PATH, INPUT_DIR, LISTA_PATH, MARKET_PATH, MERCADO_PATH, QLIK_DIR, RESULT_PATH,
+    SERIES_PATH,
 )
 from app.data_io import gravar_parquet, list_input_files, load_data
 from app.market import (
@@ -42,16 +43,25 @@ def load_all_sales() -> pd.DataFrame:
 def main() -> None:
     hoje = pd.Timestamp.today()
 
-    todas = remove_excluded_departments(load_all_sales())
-    print(f"Vendas carregadas: {todas['mes_ref'].min():%m/%Y} a {todas['mes_ref'].max():%m/%Y}")
+    bruto = load_all_sales()
+    print(f"Vendas carregadas: {bruto['mes_ref'].min():%m/%Y} a {bruto['mes_ref'].max():%m/%Y}")
+    sem_departamentos = remove_excluded_departments(bruto)
 
     # Só o que está ativo em alguma loja da bandeira: delistar é bloquear
     estoque = read_stock()
-    todas = keep_active_products(todas, estoque)
-    sales = filter_eligible(todas)
+    ativos = keep_active_products(sem_departamentos, estoque)
+    sales = filter_eligible(ativos)
 
     maturidade = classify_maturity(sales, as_of=hoje)
-    classificacao = classify_items(compute_metrics(sales, maturidade, as_of=hoje))
+    metricas = compute_metrics(sales, maturidade, as_of=hoje)
+    classificacao = classify_items(metricas)
+    gravar_parquet(funil.etapas_previas([
+        (f"Itens com venda na base (desde {bruto['mes_ref'].min():%m/%Y})", bruto),
+        ("Sem Açougue e FLV", sem_departamentos),
+        ("Ativos em alguma loja da bandeira (não bloqueados)", ativos),
+        ("Com código de barras real e não pesáveis", sales),
+        ("Com venda no ano móvel: entram na análise", metricas),
+    ]), FUNIL_PREVIO_PATH)
 
     mercado = normalize_market(load_data(MERCADO_PATH))
     mercado = rank_in_category(dedupe_market(mercado))
@@ -92,6 +102,7 @@ def main() -> None:
             "skus": qlik.tabela_skus(classificacao),
             "mercado": qlik.tabela_mercado(mercado, classificacao),
             "vendas_mensais": qlik.tabela_vendas_mensais(vendas_mensais),
+            "funil_previo": qlik.tabela_funil_previo(pd.read_parquet(FUNIL_PREVIO_PATH)),
             "periodos": qlik.tabela_periodos(
                 mes_referencia, periodos_mercado.iloc[0] if len(periodos_mercado) else None
             ),

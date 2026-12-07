@@ -49,6 +49,7 @@ CONTATOS_PATH = DATA_DIR / "contatos.csv"
 # Arquivos de trabalho (data/output): o que a tela lê e a lista em Excel para leitura
 LISTA_PATH = OUTPUT_DIR / "lista_para_decidir.xlsx"
 RESULT_PATH = OUTPUT_DIR / "classificacao.parquet"
+FUNIL_PREVIO_PATH = OUTPUT_DIR / "funil_previo.parquet"  # de onde vêm os itens analisados
 SERIES_PATH = OUTPUT_DIR / "serie_mensal.parquet"
 MARKET_PATH = OUTPUT_DIR / "mercado.parquet"
 

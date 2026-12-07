@@ -16,6 +16,7 @@ def _item(cod, comprador, sugerido=True, quadrante="d_list", estoque=100.0, vend
         "cod_barras": f"789{cod}", "produto": produto or f"Produto {cod}",
         "departamento": departamento, "grupo": "g", "subgrupo": "Sub", "comprador": comprador,
         "gerente": "Gerente", "sugerido_dlist": sugerido, "quadrante": quadrante,
+        "prioridade": "alta" if sugerido else "", "protegido_curva_a": False,
         "alerta_maturacao": alerta,
         "alerta_motivo": "Vende pouco desde que entrou" if alerta else "",
         "primeira_venda": pd.Timestamp("2026-09-01"), "valor_estoque": estoque, "venda": venda,
@@ -82,7 +83,12 @@ def test_excel_do_comprador_tem_resumo_itens_alertas_e_como_ler(tmp_path):
 
     livro = load_workbook(pasta / "D-LIST 2026-12 - Comprador - Ana Souza.xlsx")
 
-    assert livro.sheetnames == ["Resumo", "Itens D-LIST", "Alertas de itens novos", "Como ler"]
+    assert livro.sheetnames == ["Resumo", "Visão geral", "Itens D-LIST", "Alertas de itens novos",
+                                "Como ler"]
+    visao = livro["Visão geral"]
+    # Ana tem 3 itens analisados (2 D-List na lista, 1 estrela) e 1 em maturação
+    assert visao["A4"].value == ("Foram analisados 3 itens: 1 estrela, 0 nicho, 0 atenção e 2 "
+                                 "D-List. Destes, 2 seguem para a lista de D-LIST.")
     resumo = livro["Resumo"]
     assert resumo["A4"].value == "2"  # itens sugeridos
     assert resumo["C4"].value == "R$ 400"  # estoque parado
@@ -109,8 +115,11 @@ def test_excel_da_diretoria_traz_todos_os_compradores_inclusive_sem_sugestao(tmp
 
     livro = load_workbook(pasta / "D-LIST 2026-12 - Diretoria.xlsx")
 
-    assert livro.sheetnames == ["Resumo", "Por comprador", "Por departamento", "Todos os itens",
-                                "Alertas de itens novos", "Como ler"]
+    assert livro.sheetnames == ["Resumo", "Visão geral", "Por comprador", "Por departamento",
+                                "Todos os itens", "Alertas de itens novos", "Como ler"]
+    por_bandeira = {linha[0].value: linha[2].value for linha in livro["Visão geral"].iter_rows(
+        min_row=1, max_col=3) if linha[0].value in ("Rede Top", "Preceiro")}
+    assert por_bandeira == {"Rede Top": 5, "Preceiro": 1}  # itens analisados por bandeira
     assert livro["Resumo"]["A4"].value == "4"
     por_comprador = {linha[0].value: linha[1].value for linha in livro["Por comprador"].iter_rows(
         min_row=2, max_col=2)}

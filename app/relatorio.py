@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app import config
+from app import config, funil
 from app import relatorio_excel as excel
 from app.formato import (
     brl, inteiro, percentual, periodo_interno, periodo_mercado, rotulo_mercado,
@@ -92,6 +92,7 @@ def dados_comprador(carteira: pd.DataFrame) -> dict:
     top = lista.nlargest(TOP_ITENS, "valor_estoque")
     return {
         "lista": lista, "alertas": alertas, "tabela_itens": tabela_itens(lista),
+        "funil": funil.contagens(carteira), "funil_tabela": funil.tabela(funil.contagens(carteira)),
         "itens": len(lista), "estoque": float(lista["valor_estoque"].sum()),
         "venda": float(lista["venda"].sum()), "analisados": analisados,
         "n_alertas": len(alertas),
@@ -119,13 +120,16 @@ def _tabela_por(resultado: pd.DataFrame, coluna: str) -> pd.DataFrame:
     return tabela.sort_values(["estoque", "chave"], ascending=[False, True]).reset_index(drop=True)
 
 
-def dados_diretor(resultado: pd.DataFrame) -> dict:
+def dados_diretor(resultado: pd.DataFrame, previo: pd.DataFrame | None = None) -> dict:
     """Tudo que o consolidado da diretoria precisa, a partir de todos os itens."""
     lista = resultado[resultado["sugerido_dlist"]]
     compradores = _por(lista, "comprador")
     return {
         "lista": lista, "alertas": resultado[resultado["alerta_maturacao"]],
         "tabela_itens": tabela_itens(lista, com_responsavel=True),
+        "funil": funil.contagens(resultado), "funil_bandeiras": funil.por_bandeira(resultado),
+        "funil_tabela": funil.tabela(funil.contagens(resultado)),
+        "funil_previo": funil.tabela_previa(previo) if previo is not None else None,
         "itens": len(lista), "estoque": float(lista["valor_estoque"].sum()),
         "venda": float(lista["venda"].sum()), "n_alertas": int(resultado["alerta_maturacao"].sum()),
         "itens_txt": inteiro(len(lista)), "estoque_txt": brl(lista["valor_estoque"].sum()),
@@ -183,6 +187,7 @@ def corpo_email(dados: dict, contexto: dict, saudacao: str, anexo: str,
         "<p>Segue a sugestão de D-LIST deste mês. O sistema <b>sugere</b>; a decisão é de uma "
         "pessoa.</p>"
         f'<table style="border-spacing:8px;width:100%"><tr>{cartoes}</tr></table>'
+        f'<p style="color:#202A36;margin:4px 0 0">{funil.resumo_em_frase(dados["funil"])}</p>'
         f"{_html_top(dados['lista'], diretoria)}{alerta}"
         "<p style=\"margin-top:22px\">A lista completa, com os gráficos e o comparativo com o "
         f"subgrupo, está no anexo <b>{anexo}</b>.</p>"
@@ -238,9 +243,10 @@ def gravar_comprador(nome: str, carteira: pd.DataFrame, pasta: Path,
             "itens": dados["itens"], "estoque": dados["estoque"]}
 
 
-def gravar_diretor(resultado: pd.DataFrame, pasta: Path, geracao: pd.Timestamp) -> dict:
+def gravar_diretor(resultado: pd.DataFrame, pasta: Path, geracao: pd.Timestamp,
+                   previo: pd.DataFrame | None = None) -> dict:
     """O consolidado da diretoria: resumo, por comprador, por departamento e todos os itens."""
-    dados = dados_diretor(resultado)
+    dados = dados_diretor(resultado, previo)
     contexto = _contexto(resultado, "Rede Top e Preceiro", geracao)
     arquivo = pasta / f"D-LIST {geracao:%Y-%m} - Diretoria.xlsx"
     excel.escrever_diretor(arquivo, dados, contexto)
@@ -254,19 +260,22 @@ def gravar_diretor(resultado: pd.DataFrame, pasta: Path, geracao: pd.Timestamp) 
 
 
 def gerar_todos(resultado: pd.DataFrame, pasta: Path | None = None,
-                geracao: pd.Timestamp | None = None, contatos: Path | None = None) -> Path:
+                geracao: pd.Timestamp | None = None, contatos: Path | None = None,
+                previo: pd.DataFrame | None = None) -> Path:
     """Gera o relatório de cada comprador, o da diretoria e o `manifest.csv`. Devolve a pasta."""
     geracao = pd.Timestamp(geracao or pd.Timestamp.today()).normalize()
     pasta = Path(pasta or config.RELATORIOS_DIR) / f"{geracao:%Y-%m}"
     pasta.mkdir(parents=True, exist_ok=True)
     emails = ler_contatos(contatos if contatos is not None else config.CONTATOS_PATH)
+    if previo is None and config.FUNIL_PREVIO_PATH.exists():
+        previo = pd.read_parquet(config.FUNIL_PREVIO_PATH)
 
     relatorios = [
         gravar_comprador(nome, resultado[resultado["comprador"] == nome], pasta, geracao)
         for nome in sorted(resultado["comprador"].dropna().unique(), key=str)
         if nome != SEM_COMPRADOR
     ]
-    relatorios.append(gravar_diretor(resultado, pasta, geracao))
+    relatorios.append(gravar_diretor(resultado, pasta, geracao, previo))
 
     manifest = pd.DataFrame([{
         "tipo": r["tipo"], "destinatario": r["destinatario"],

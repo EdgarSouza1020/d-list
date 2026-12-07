@@ -100,6 +100,12 @@ def tabela_mercado(mercado: pd.DataFrame, classificacao: pd.DataFrame) -> pd.Dat
     })
 
 
+def tabela_funil_previo(previas: pd.DataFrame) -> pd.DataFrame:
+    """De onde vêm os itens analisados: quantos itens (SKU x bandeira) sobram depois de cada
+    filtro que vem antes da análise. `ordem` dá a sequência das etapas."""
+    return previas.sort_values(["ordem", "bandeira"]).reset_index(drop=True)
+
+
 def tabela_vendas_mensais(vendas_mensais: pd.DataFrame) -> pd.DataFrame:
     """Venda, unidades e margem de cada SKU por mês (meses fechados)."""
     t = vendas_mensais.copy()

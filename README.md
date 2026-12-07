@@ -4,18 +4,37 @@ O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e entr
 duas formas: **uma tela (Streamlit)** com os itens sugeridos e **arquivos parquet** para o Qlik.
 Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (atacado).
 
-```powershell
-.venv\Scripts\python main.py                  # calcula (~2 min) e abre a tela
-.venv\Scripts\python main.py --sem-calculo    # só abre a tela, com o último cálculo
-.venv\Scripts\python main.py --so-calcular    # só calcula (uso do servidor)
-.venv\Scripts\python main.py --relatorios     # calcula e gera os relatórios mensais
-.venv\Scripts\python main.py --sem-calculo --relatorios   # relatórios com o último cálculo
-```
+### Como rodar
+
+**Sem digitar nada:** dê **duplo clique em `rodar.bat`**, ou abra o `main.py` no VS Code e clique
+no botão ▶ (o `.vscode/settings.json` já aponta para o Python do projeto). Os dois fazem o mesmo
+que `python main.py`.
+
+**Sem nenhuma opção, o `main.py` faz tudo** (leva cerca de 2 minutos):
+1. calcula a análise;
+2. grava os arquivos do Qlik na pasta configurada (`D_LIST_QLIK_DIR`);
+3. gera os relatórios de comprador e da diretoria em `data/output/relatorios/`;
+4. abre a tela no navegador.
+
+Opções, para quando você quer só uma parte (ou para o agendador do servidor):
+
+| Comando | Calcula e grava o Qlik | Gera relatórios | Abre a tela |
+|---|---|---|---|
+| `python main.py` | sim | sim | sim |
+| `python main.py --so-calcular` | sim | não | não |
+| `python main.py --relatorios` | sim | sim | não |
+| `python main.py --sem-calculo` | não | não | sim |
+| `python main.py --sem-calculo --relatorios` | não | sim | não |
+
+Em um terminal comum, use o Python do projeto: `.venv\Scripts\python main.py`. No terminal do VS Code
+basta `python main.py` (o ambiente é ativado sozinho).
 
 ## A tela
 
-Em cima, a lista de itens sugeridos (filtros na lateral: bandeira, departamento,
-comprador e busca). **Clique em uma linha** e, embaixo, aparece o item com três abas:
+No topo, a **Visão geral da análise**: quantos itens foram analisados e quantos caíram em cada
+quadrante (estrela, nicho, atenção e D-List), com a tabela "do total à D-LIST, etapa por etapa".
+Depois, a lista de itens sugeridos (filtros na lateral: bandeira, departamento, comprador e
+busca; a visão geral acompanha os filtros). **Clique em uma linha** e, embaixo, aparece o item com três abas:
 
 | Aba | O que mostra |
 |---|---|
@@ -43,6 +62,8 @@ para referência. **Price Index** = nosso preço médio ÷ preço médio do merc
 Uma vez por mês (por exemplo, todo dia 10) o sistema gera um **relatório por comprador** e um
 **consolidado para a diretoria**, prontos para enviar por e-mail:
 
+Para gerar só os relatórios (o `python main.py` sem opção também os gera):
+
 ```powershell
 .venv\Scripts\python main.py --relatorios
 ```
@@ -56,13 +77,13 @@ Saída em `data/output/relatorios/AAAA-MM/` (ou em `D_LIST_RELATORIOS_DIR`):
 | `D-LIST AAAA-MM - Diretoria.xlsx` e `.html` | o consolidado da diretoria e o texto do e-mail |
 | `manifest.csv` | uma linha por relatório: destinatário, e-mail, assunto, anexo, corpo, itens e estoque |
 
-**O Excel do comprador** tem 4 abas: **Resumo** (cartões com itens sugeridos, estoque parado, venda e
+**O Excel do comprador** tem 5 abas: **Resumo** (cartões com itens sugeridos, estoque parado, venda e
 % da carteira; gráficos por departamento e por performance no mercado; os maiores estoques parados),
-**Itens D-LIST** (a lista com filtros, cores de decil, curva e mercado, e em vermelho o que está
+**Visão geral** (do total de itens até a D-LIST, com os quadrantes em gráfico), **Itens D-LIST** (a lista com filtros, cores de decil, curva e mercado, e em vermelho o que está
 abaixo do subgrupo), **Alertas de itens novos** e **Como ler**.
 
 **O Excel da diretoria** tem: **Resumo** (cartões, por bandeira, por comprador e o gráfico),
-**Por comprador**, **Por departamento**, **Todos os itens**, **Alertas** e **Como ler**.
+**Visão geral** (o funil da análise, por bandeira), **Por comprador**, **Por departamento**, **Todos os itens**, **Alertas** e **Como ler**.
 
 O sistema **não envia** o e-mail: gera os arquivos e o `manifest.csv`. Para o `manifest.csv` já vir
 com os endereços, crie `data/contatos.csv` (fora do git) com as colunas `nome` e `email`, com o nome
@@ -91,6 +112,7 @@ posição.
 | `mercado` | item do mercado em cada categoria (158.360) | o ranking da categoria e se o item está no nosso mix |
 | `vendas_mensais` | SKU × mês (484.523) | o histórico mês a mês de cada item |
 | `periodos` | (uma linha) | o que o ano móvel e o período do mercado cobrem |
+| `funil_previo` | etapa × bandeira | quantos itens sobram depois de cada filtro que vem antes da análise (Açougue e FLV, bloqueados, pesáveis, sem venda) |
 
 A lista de D-LIST no Qlik é o filtro `na_dlist = verdadeiro` da tabela `skus`.
 

@@ -16,7 +16,7 @@ qual arquivo usar, qual coluna, e como filtrar, somar ou calcular para chegar **
 ## 0. Antes de começar
 
 ### 0.1 Os arquivos
-Pasta: `\\bi\Fonte de Dados\fato_dlist`. Cada rodada grava 4 arquivos parquet com a **data de geração
+Pasta: `\\bi\Fonte de Dados\fato_dlist`. Cada rodada grava 5 arquivos parquet com a **data de geração
 no nome**:
 
 | Arquivo | Uma linha por | Linhas (23/11) |
@@ -25,6 +25,7 @@ no nome**:
 | `mercado_AAAA-MM-DD.parquet` | item do mercado em cada categoria | 158.360 |
 | `vendas_mensais_AAAA-MM-DD.parquet` | SKU × mês | 484.523 |
 | `periodos_AAAA-MM-DD.parquet` | (uma linha) | 1 |
+| `funil_previo_AAAA-MM-DD.parquet` | etapa × bandeira (o que fica de fora antes da análise) | 10 |
 
 - **Os dias anteriores ficam na pasta.** Carregue com `skus_*.parquet` e use a coluna
   `data_geracao` para ficar com a geração mais recente (ou para comparar gerações).
@@ -73,6 +74,7 @@ skus ──── (bandeira + mercado_categoria = bandeira + categoria) ──�
 | Aba **Subgrupo (nosso)** | `skus` | 2.4 |
 | Aba **Mercado** | `mercado` (+ `skus`) | 2.5 |
 | Aba **Vendas mês a mês** (gráficos e tabela) | `vendas_mensais` (+ `periodos`) | 2.6 |
+| **Visão geral da análise** (do total à D-LIST) | `skus` e `funil_previo` | 2.7 |
 
 ---
 
@@ -273,6 +275,34 @@ do item até `ano_movel_fim`, com o **mês mais recente em cima**.
 > lista). **É assim também na tela.** Portanto: use `skus` para os números do ano móvel e
 > `vendas_mensais` só para o histórico mês a mês. **Não reconstrua `venda_ano_movel` somando
 > `vendas_mensais`.**
+
+### 2.7 Visão geral da análise (do total de itens até a D-LIST)
+Arquivo: **`skus`**. São contagens de linhas (`chave_sku`), com os mesmos filtros da tela
+(`bandeira`, `departamento`, `comprador`). Cada linha é um SKU **por bandeira**.
+
+| Número na tela | Como contar |
+|---|---|
+| Itens no sortimento ativo | todas as linhas |
+| Fora da análise: em maturação | `quadrante = em_maturacao` |
+| Fora da análise: subgrupo com menos de 15 itens | `quadrante = sem_comparaveis` |
+| **Itens analisados** | total − em maturação − sem comparáveis |
+| Estrela / Nicho / Atenção / D-List | `quadrante = estrela` / `nicho` / `atencao` / `d_list` |
+| Dos D-List, no pior quartil em unidades e margem | `prioridade = alta` |
+| Curva A do subgrupo: ficam no sortimento | `protegido_curva_a = verdadeiro` |
+| Cortados pelo limite de 25% por subgrupo | `prioridade = alta` − protegidos − na D-LIST |
+| **Na lista de D-LIST** | `na_dlist = verdadeiro` |
+
+A frase da tela é: "Foram analisados **X** itens: A estrela, B nicho, C atenção e D D-List. Destes,
+E seguem para a lista de D-LIST", com X = analisados, A a D = os quatro quadrantes e E = `na_dlist`.
+O "% dos itens analisados" de cada quadrante é o quadrante dividido pelos analisados. As quatro
+contagens de quadrante somam sempre os itens analisados.
+
+**De onde vêm os itens (antes da análise).** O primeiro número ("Itens no sortimento ativo") já é
+o resultado de vários filtros que acontecem **antes** de a tabela `skus` existir. Para mostrar o que
+ficou de fora, use a tabela **`funil_previo`**: uma linha por etapa e bandeira, com `etapa`, `ordem`
+(a sequência), `bandeira` e `itens` (**quantos itens sobram depois dessa etapa**). Para uma etapa,
+some `itens` das bandeiras escolhidas; "saíram nesta etapa" é `itens` da etapa anterior menos `itens`
+da etapa (a primeira etapa não tem). A última etapa ("entram na análise") é igual ao total de `skus`.
 
 ---
 

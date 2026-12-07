@@ -8,6 +8,7 @@ import xlsxwriter
 from xlsxwriter.utility import xl_rowcol_to_cell
 
 from app.formato import PALETA_DECIL
+from app.funil import ROTULO_QUADRANTE, resumo_em_frase
 
 AZUL, AZUL_ESCURO, DOURADO = "#0082C8", "#0B3C5D", "#F9B000"
 VERMELHO, VERDE, CINZA = "#D5161D", "#1E7A4C", "#9AA5B1"
@@ -266,6 +267,57 @@ def resumo_diretor(livro, ws, f: dict, dados: dict, contexto: dict) -> None:
                    f"Estoque parado: os {len(compradores)} maiores compradores")
 
 
+# ------------------------------------------------------------------ visão geral
+
+def aba_visao_geral(livro, f: dict, dados: dict, contexto: dict) -> None:
+    """A visão sistêmica: do total de itens até a D-LIST, com os quadrantes em gráfico."""
+    ws = livro.add_worksheet("Visão geral")
+    pagina(ws, uma_pagina=True)
+    ws.hide_gridlines(2)
+    ws.set_column(0, 0, 62)
+    ws.set_column(1, 2, 16)
+    ws.set_column(3, 3, 3)
+    ws.merge_range(0, 0, 0, 8, "D-LIST  ·  Visão geral da análise", f["titulo"])
+    ws.merge_range(1, 0, 1, 8, contexto["subtitulo"], f["subtitulo"])
+    ws.set_row(0, 38)
+    ws.merge_range(3, 0, 3, 8, resumo_em_frase(dados["funil"]), f["texto"])
+    ws.set_row(3, 34)
+    ws.write(5, 0, "Do total de itens até a lista de D-LIST", f["secao"])
+    etapas = dados["funil_tabela"]
+    fim = tabela_pequena(ws, f, (6, 0), etapas, [
+        ("Etapa", "etapa", "txt"), ("Itens", "itens", "int"),
+        ("% dos itens analisados", "pct", "pct")])
+    primeiro = next(i for i, e in enumerate(etapas["etapa"]) if e.strip().startswith("Estrela"))
+    grafico = livro.add_chart({"type": "column"})
+    grafico.add_series({
+        "categories": [ws.get_name(), 7 + primeiro, 0, 7 + primeiro + 3, 0],
+        "values": [ws.get_name(), 7 + primeiro, 1, 7 + primeiro + 3, 1],
+        "points": [{"fill": {"color": cor}} for cor in (VERDE, AZUL, DOURADO, VERMELHO)],
+        "gap": 60, "data_labels": {"value": True, "num_format": "#,##0",
+                                   "font": {"size": 10, "color": TEXTO}},
+    })
+    grafico.set_title({"name": "Itens analisados por quadrante",
+                       "name_font": {"size": 11, "color": AZUL_ESCURO}})
+    grafico.set_legend({"none": True})
+    grafico.set_y_axis({"visible": False, "major_gridlines": {"visible": False}})
+    grafico.set_chartarea({"border": {"color": BORDA}})
+    grafico.set_size({"width": 480, "height": 300})
+    ws.insert_chart(5, 4, grafico)
+    if "funil_bandeiras" in dados:
+        ws.write(fim + 1, 0, "Por bandeira", f["secao"])
+        colunas = [("Bandeira", "bandeira", "txt"), ("Itens no sortimento", "total", "int"),
+                   ("Itens analisados", "analisados", "int")]
+        colunas += [(rotulo, chave, "int") for chave, rotulo in ROTULO_QUADRANTE.items()]
+        colunas.append(("Na lista de D-LIST", "na_dlist", "int"))
+        ws.set_column(1, 8, 16)
+        fim = tabela_pequena(ws, f, (fim + 2, 0), dados["funil_bandeiras"], colunas)
+    if dados.get("funil_previo") is not None:
+        ws.write(fim + 1, 0, "Antes da análise: de onde vêm os itens", f["secao"])
+        tabela_pequena(ws, f, (fim + 2, 0), dados["funil_previo"], [
+            ("Etapa", "etapa", "txt"), ("Itens que sobram", "itens", "int"),
+            ("Saíram nesta etapa", "sairam", "int")])
+
+
 # ------------------------------------------------------------------ abas de tabelas
 
 def _formatar_itens(livro, ws, titulos: list, ultima: int) -> None:
@@ -388,6 +440,7 @@ def escrever_comprador(arquivo, dados: dict, contexto: dict) -> None:
     livro = xlsxwriter.Workbook(arquivo)
     f = formatos(livro)
     resumo_comprador(livro, livro.add_worksheet("Resumo"), f, dados, contexto)
+    aba_visao_geral(livro, f, dados, contexto)
     aba_itens(livro, f, "Itens D-LIST", dados["tabela_itens"],
               f"Comprador: {contexto['nome']}  ·  do maior para o menor estoque parado. "
               "Use os filtros dos cabeçalhos.")
@@ -400,6 +453,7 @@ def escrever_diretor(arquivo, dados: dict, contexto: dict) -> None:
     livro = xlsxwriter.Workbook(arquivo)
     f = formatos(livro)
     resumo_diretor(livro, livro.add_worksheet("Resumo"), f, dados, contexto)
+    aba_visao_geral(livro, f, dados, contexto)
     aba_por(livro, f, "Por comprador", "Comprador", dados["por_comprador"])
     aba_por(livro, f, "Por departamento", "Departamento", dados["por_departamento"])
     aba_itens(livro, f, "Todos os itens", dados["tabela_itens"],

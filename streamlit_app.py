@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from app import config
+from app import config, funil
 from app.dossie import tabela_mercado, tabela_meses, tabela_subgrupo
 from app.formato import (
     AJUDA_MERCADO, ajuda_subgrupo, brl, cor_decil, estilo_subgrupo, estilo_tabela_mercado,
@@ -43,25 +43,28 @@ with st.sidebar:
     bandeira = st.segmented_control("Bandeira", ["Todas", "Rede Top", "Preceiro"],
                                     default="Todas") or "Todas"
 
-sugeridos = resultado[resultado["sugerido_dlist"]].copy()
-if bandeira != "Todas":
-    sugeridos = sugeridos[sugeridos["bandeira"] == bandeira]
+# `escopo` são todos os itens dentro dos filtros; `sugeridos`, só os da lista de D-LIST
+escopo = resultado if bandeira == "Todas" else resultado[resultado["bandeira"] == bandeira]
 
 with st.sidebar:
     departamento = st.selectbox(
-        "Departamento", ["Todos", *sorted(sugeridos["departamento"].unique())]
+        "Departamento", ["Todos", *sorted(escopo["departamento"].dropna().unique())]
     )
     if departamento != "Todos":
-        sugeridos = sugeridos[sugeridos["departamento"] == departamento]
-    comprador = st.selectbox("Comprador", ["Todos", *sorted(sugeridos["comprador"].unique())])
+        escopo = escopo[escopo["departamento"] == departamento]
+    comprador = st.selectbox(
+        "Comprador", ["Todos", *sorted(escopo["comprador"].dropna().unique())]
+    )
     if comprador != "Todos":
-        sugeridos = sugeridos[sugeridos["comprador"] == comprador]
+        escopo = escopo[escopo["comprador"] == comprador]
     busca = st.text_input("Buscar produto ou código")
-    if busca:
-        achou = sugeridos["produto"].str.contains(busca, case=False, regex=False) | (
-            sugeridos["cod_produto"].astype(str).str.contains(busca, regex=False)
-        ) | sugeridos["cod_barras"].astype(str).str.contains(busca, regex=False)
-        sugeridos = sugeridos[achou]
+
+sugeridos = escopo[escopo["sugerido_dlist"]]
+if busca:
+    achou = sugeridos["produto"].str.contains(busca, case=False, regex=False) | (
+        sugeridos["cod_produto"].astype(str).str.contains(busca, regex=False)
+    ) | sugeridos["cod_barras"].astype(str).str.contains(busca, regex=False)
+    sugeridos = sugeridos[achou]
 
 sugeridos = sugeridos.sort_values("valor_estoque", ascending=False)
 
@@ -84,6 +87,46 @@ with st.container(border=True):
         )
     else:
         externo.markdown("**Mercado (Nielsen)**  \nSem dados de mercado.")
+visao = funil.contagens(escopo)
+with st.container(border=True):
+    st.subheader("Visão geral da análise")
+    st.markdown(funil.resumo_em_frase(visao))
+    with st.container(horizontal=True):
+        st.metric("Itens analisados", inteiro(visao["analisados"]), border=True,
+                  help=f"De {inteiro(visao['total'])} itens no sortimento ativo, "
+                  f"{inteiro(visao['fora'])} ficaram de fora: {inteiro(visao['em_maturacao'])} "
+                  f"em maturação e {inteiro(visao['sem_comparaveis'])} em subgrupos com menos de "
+                  "15 itens.")
+        for chave, rotulo in funil.ROTULO_QUADRANTE.items():
+            st.metric(rotulo, inteiro(visao[chave]), border=True,
+                      help=f"{percentual(visao[chave] / visao['analisados'])} dos itens analisados."
+                      if visao["analisados"] else None)
+        st.metric("Na lista de D-LIST", inteiro(visao["na_dlist"]), border=True,
+                  help="Dos D-List: no pior quartil em unidades e em margem, fora a curva A do "
+                  "subgrupo e dentro do limite de 25% por subgrupo.")
+    with st.expander("Do total à D-LIST, etapa por etapa"):
+        etapas = funil.tabela(visao).rename(
+            columns={"etapa": "Etapa", "itens": "Itens", "pct": "% dos itens analisados"})
+        st.dataframe(
+            etapas.style.format({"Itens": inteiro, "% dos itens analisados": percentual},
+                                na_rep=""),
+            hide_index=True, width="stretch",
+        )
+        st.caption("Itens contados por bandeira: o mesmo produto nas duas bandeiras conta duas "
+                   "vezes.")
+    if config.FUNIL_PREVIO_PATH.exists():
+        with st.expander("De onde vêm esses itens: o que ficou de fora antes da análise"):
+            previa = funil.tabela_previa(pd.read_parquet(config.FUNIL_PREVIO_PATH), bandeira)
+            previa = previa.rename(columns={"etapa": "Etapa", "itens": "Itens que sobram",
+                                            "sairam": "Saíram nesta etapa"})
+            st.dataframe(
+                previa.style.format({"Itens que sobram": inteiro, "Saíram nesta etapa": inteiro},
+                                    na_rep=""),
+                hide_index=True, width="stretch",
+            )
+            st.caption("Vale para a bandeira escolhida; não muda com o departamento nem com o "
+                       "comprador. Os itens bloqueados em todas as lojas já saíram do sortimento.")
+
 with st.container(horizontal=True):
     st.metric("Itens na lista", inteiro(len(sugeridos)), border=True)
     st.metric("Estoque parado (a custo)", brl(sugeridos["valor_estoque"].sum()), border=True)
