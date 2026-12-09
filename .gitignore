@@ -12,3 +12,5 @@ data/**
 .streamlit/secrets.toml
 .vscode
 .bat
+*.xlsx
+*.pptx
