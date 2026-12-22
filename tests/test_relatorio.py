@@ -1,4 +1,4 @@
-import pandas as pd
+﻿import pandas as pd
 import pytest
 from openpyxl import load_workbook
 
@@ -24,7 +24,9 @@ def _item(cod, comprador, sugerido=True, quadrante="d_list", estoque=100.0, vend
         "posicao_venda_subgrupo": 18.0, "decil_venda_subgrupo": 9.0, "curva": "C",
         "venda_mediana_mes": 100.0, "subgrupo_venda_mediana_mes": 400.0,
         "qtde_mediana_mes": 2.0, "subgrupo_qtde_mediana_mes": 8.0, "margem_pct": 0.10,
-        "subgrupo_margem_pct": 0.20, "performance_mercado": "Boa performance no mercado",
+        "subgrupo_margem_pct": 0.20,
+        "pmv": 12.5, "mercado_preco_medio": 10.0, "price_index": 125.0, "pct_venda_oferta": 0.3,
+        "performance_mercado": "Boa performance no mercado",
         "mercado_curva": "A", "mercado_valor": 5000.0,
         "mercado_periodo": "ult 52 sem - até s45 08/11/26",
         "mes_referencia": pd.Timestamp("2026-11-01"),

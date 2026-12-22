@@ -1,4 +1,4 @@
-import pandas as pd
+﻿import pandas as pd
 
 from app.lista import gravar_excel, lista_legivel
 
@@ -9,7 +9,8 @@ def _classificacao():
         "cod_barras", "departamento", "subgrupo", "comprador", "gerente", "skus_no_subgrupo",
         "posicao_venda_subgrupo", "decil_venda_subgrupo", "venda_mediana_mes",
         "subgrupo_venda_mediana_mes", "qtde_mediana_mes", "subgrupo_qtde_mediana_mes",
-        "margem_pct", "subgrupo_margem_pct", "lojas_ativas", "estoque_total", "valor_estoque",
+        "margem_pct", "subgrupo_margem_pct", "pmv", "mercado_preco_medio", "price_index",
+        "pct_venda_oferta", "lojas_ativas", "estoque_total", "valor_estoque",
     ]
     df = pd.DataFrame({coluna: [1, 2] for coluna in colunas})
     df["bandeira"] = "Rede Top"
@@ -38,6 +39,8 @@ def test_lista_legivel_traz_so_sugeridos_e_com_as_medidas_da_tela():
     assert primeira["Faturamento do item no mercado – 52 semanas (R$)"] == 1234
     assert "Lista" not in r.columns
     assert "Mediana venda R$/mês (subgrupo)" in r.columns
+    novas = {"PMV nosso (R$)", "PMV mercado (R$)", "Índice de preço", "% Venda em oferta"}
+    assert novas <= set(r.columns)
 
 
 def test_gravar_excel_cria_o_arquivo_sem_deixar_temporario(tmp_path):

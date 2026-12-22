@@ -76,6 +76,8 @@ def tabela_itens(lista: pd.DataFrame, com_responsavel: bool = False) -> pd.DataF
         "Unid. mediana/mês": d["qtde_mediana_mes"],
         "Unid. mediana/mês do subgrupo": d["subgrupo_qtde_mediana_mes"],
         "Margem % (ano móvel)": d["margem_pct"], "Margem % do subgrupo": d["subgrupo_margem_pct"],
+        "PMV nosso (R$)": d["pmv"], "PMV mercado (R$)": d["mercado_preco_medio"],
+        "Índice de preço": d["price_index"], "% Venda em oferta": d["pct_venda_oferta"],
         "Mercado": _mercado_texto(d),
         "Faturamento do item no mercado – 52 semanas (R$)": d["mercado_valor"],
         "Lojas ativas": d["lojas_ativas"],

@@ -1,4 +1,4 @@
-﻿# D-LIST: base quinzenal de itens para sair do sortimento
+# D-LIST: base quinzenal de itens para sair do sortimento
 
 O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e entrega o resultado de
 duas formas: **uma tela (Streamlit)** com os itens sugeridos.
@@ -193,9 +193,9 @@ comparar). **Não é sugestão de D-LIST.**
 
 | Arquivo | Origem |
 |---|---|
-| `data/input/vendas.parquet` (ou `2024.xlsx`, `2025.xlsx`...) | gestor, quinzenal |
+| `data/input/vendas.parquet` (ou `2025.xlsx`, `2026.xlsx`...) | gestor, quinzenal. Traz `Venda R$` e `Venda R$ Oferta` (o % de oferta é recalculado pelo sistema) |
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
-| `data/input/export.xlsx` | mercado (Nielsen) |
+| `data/input/export.xlsx` | mercado (Nielsen); traz o preço médio (PMV) do mercado |
 | `data/output/*.parquet` | **gerado**: o que a tela lê (classificação, vendas mensais e mercado) |
 | `data/output/aprovacao/` | **planilha de aprovação** de cada mês (preenchida por comprador e gerente) |
 | `data/output/lista_para_decidir.xlsx` | **gerado**: a lista de D-LIST em Excel, para ler e filtrar |

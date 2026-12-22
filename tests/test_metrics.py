@@ -43,6 +43,21 @@ def test_media_mensal_margem_pct_e_pmv():
     assert linha["pmv"] == pytest.approx(10.0)
 
 
+def test_percentual_da_venda_em_oferta_soma_o_periodo_e_nao_tira_media_de_percentuais():
+    vendas = _vendas("x", CONTINUAS)
+    vendas["venda_oferta"] = [0.0] * 20 + [100.0, 100.0]  # só nos 2 últimos meses: 200 de 1200
+
+    m = _metricas(vendas)
+
+    assert m.loc["x", "pct_venda_oferta"] == pytest.approx(200 / 1200)
+
+
+def test_sem_coluna_de_oferta_o_percentual_fica_vazio():
+    m = _metricas(_vendas("x", CONTINUAS))
+
+    assert pd.isna(m.loc["x", "pct_venda_oferta"])
+
+
 def test_ruptura_nao_derruba_a_media():
     # Na janela (nov/25 a out/26) vendeu só 8 meses; houve ruptura de 4 meses (jan a abr/26)
     meses = [m for m in CONTINUAS if not "2026-01" <= m <= "2026-04"]

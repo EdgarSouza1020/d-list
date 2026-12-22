@@ -39,7 +39,7 @@ LOJAS_GRUPO = tuple(sorted(BANDEIRA_DA_LOJA))
 
 # Entradas
 ESTOQUE_PATH = INPUT_DIR / "fato_produto_unidade_estoque.parquet"
-MERCADO_PATH = INPUT_DIR / "export.xlsx"
+MERCADO_PATH = INPUT_DIR / "export.xlsx"  # exportação do Nielsen
 
 # Relatórios mensais (um Excel por comprador e o da diretoria). Pode apontar para outra pasta.
 RELATORIOS_DIR = Path(os.environ.get("D_LIST_RELATORIOS_DIR", OUTPUT_DIR / "relatorios"))

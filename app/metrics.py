@@ -48,14 +48,17 @@ def compute_metrics(
     )
     janela = fechados[avaliado]
 
-    agregado = janela.groupby(CHAVE).agg(
-        venda=("venda", "sum"),
-        qtde=("qtde", "sum"),
-        margem=("margem", "sum"),
-        meses_com_venda=("mes_ref", "nunique"),
-        venda_mediana_mes=("venda", "median"),
-        qtde_mediana_mes=("qtde", "median"),
-    ).reset_index()
+    somas = {
+        "venda": ("venda", "sum"),
+        "qtde": ("qtde", "sum"),
+        "margem": ("margem", "sum"),
+        "meses_com_venda": ("mes_ref", "nunique"),
+        "venda_mediana_mes": ("venda", "median"),
+        "qtde_mediana_mes": ("qtde", "median"),
+    }
+    if "venda_oferta" in janela.columns:  # a base do gestor nem sempre traz a venda em oferta
+        somas["venda_oferta"] = ("venda_oferta", "sum")
+    agregado = janela.groupby(CHAVE).agg(**somas).reset_index()
 
     resultado = maturity.merge(descricao, on=CHAVE).merge(agregado, on=CHAVE, how="left")
     resultado[["venda", "qtde", "margem", "meses_com_venda"]] = resultado[
@@ -74,6 +77,13 @@ def compute_metrics(
     resultado["margem_cash_media_mes"] = (resultado["margem"] / meses).fillna(0)
     resultado["margem_pct"] = resultado["margem"] / resultado["venda"].where(resultado["venda"] > 0)
     resultado["pmv"] = resultado["venda"] / resultado["qtde"].where(resultado["qtde"] > 0)
+    # % da venda em oferta no ano móvel: venda em oferta / venda (mesmos meses das demais métricas)
+    if "venda_oferta" in resultado.columns:
+        resultado["pct_venda_oferta"] = (
+            resultado["venda_oferta"] / resultado["venda"].where(resultado["venda"] > 0)
+        )
+    else:
+        resultado["pct_venda_oferta"] = float("nan")
 
     inicio_aval = _month_index(resultado["inicio_avaliacao"]).clip(lower=inicio_janela)
     resultado["meses_na_janela"] = (ultimo_fechado - inicio_aval + 1).clip(lower=0)

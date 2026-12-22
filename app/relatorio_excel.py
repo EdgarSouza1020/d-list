@@ -26,7 +26,9 @@ COLUNAS_ITENS = {
     "Curva ABC": ("centro", 8), "Venda mediana/mês (R$)": ("brl", 14),
     "Venda mediana/mês do subgrupo (R$)": ("brl", 16), "Unid. mediana/mês": ("dec1", 11),
     "Unid. mediana/mês do subgrupo": ("dec1", 13), "Margem % (ano móvel)": ("pct", 12),
-    "Margem % do subgrupo": ("pct", 12), "Mercado": ("txt", 40),
+    "Margem % do subgrupo": ("pct", 12), "PMV nosso (R$)": ("brl2", 11),
+    "PMV mercado (R$)": ("brl2", 11), "Índice de preço": ("dec1", 10),
+    "% Venda em oferta": ("pct", 10), "Mercado": ("txt", 40),
     "Faturamento do item no mercado – 52 semanas (R$)": ("brl", 18), "Lojas ativas": ("int", 8),
     "Estoque (un.)": ("int", 10), "Estoque (R$ a custo)": ("brl", 14),
 }
@@ -49,6 +51,11 @@ COMO_LER = [
      "Decil: 1 = os 10% melhores, 10 = os 10% piores."),
     ("Em vermelho", "Valor do item abaixo do valor do subgrupo (venda mediana, unidades ou "
      "margem)."),
+    ("PMV e índice de preço", "PMV = preço médio de venda (venda ÷ unidades). Nosso: no ano móvel. "
+     "Mercado: Nielsen, últimas 52 semanas. Índice de preço = PMV nosso ÷ PMV do mercado × 100 "
+     "(100 = igual; acima de 100, mais caro que o mercado)."),
+    ("% Venda em oferta", "Quanto da venda do item no ano móvel foi em oferta (venda em oferta ÷ "
+     "venda total, somando os meses)."),
     ("Estoque", "Estoque de hoje, somando as lojas da bandeira, a custo."),
 ]
 
@@ -85,6 +92,7 @@ def formatos(livro: xlsxwriter.Workbook) -> dict:
         "int": novo(num_format="#,##0", **borda),
         "dec1": novo(num_format="#,##0.0", **borda),
         "brl": novo(num_format='"R$" #,##0', **borda),
+        "brl2": novo(num_format='"R$" #,##0.00', **borda),
         "pct": novo(num_format="0.0%", **borda),
         "data": novo(num_format="mm/yyyy", align="center", **borda),
         "texto": novo(text_wrap=True, valign="top"),

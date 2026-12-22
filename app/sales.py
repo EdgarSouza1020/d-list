@@ -30,9 +30,11 @@ BARRAS_MANTIDAS = frozenset({"4918455"})
 SEM_INFORMACAO = "Sem informação"
 RENAME = {
     "gerente_comercial_comprador": "gerente",
+    "gerente_comercial_departamento": "gerente",
     "sub_grupo": "subgrupo",
     "qtde_venda": "qtde",
     "venda_r": "venda",
+    "venda_r_oferta": "venda_oferta",
     "margem_r": "margem",
 }
 
@@ -47,6 +49,9 @@ def normalize_sales(df: pd.DataFrame) -> pd.DataFrame:
     """Padroniza nomes de colunas, converte 'Ano' + 'Mês' em data (mes_ref) e deixa os
     códigos de produto e de barras como texto."""
     df = df.copy()
+    # Colunas de percentual da base ("% Venda Oferta") são descartadas: o percentual do período é
+    # recalculado somando as vendas (média de percentuais mensais não representa o período).
+    df = df.drop(columns=[c for c in df.columns if str(c).strip().startswith("%")])
     slugs = [slugify(coluna) for coluna in df.columns]
     df.columns = [RENAME.get(slug, slug) for slug in slugs]
     # O PMV (venda / qtde) é recalculado quando preciso, então a coluna da base é descartada
