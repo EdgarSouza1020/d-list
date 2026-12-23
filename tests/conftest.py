@@ -9,5 +9,8 @@ import tempfile
 _PASTA = tempfile.mkdtemp(prefix="dlist_testes_")
 os.environ["D_LIST_DATA_DIR"] = _PASTA
 # nem o .env de quem roda os testes pode levá-los a gravar nos relatórios reais
-os.environ["D_LIST_RELATORIOS_DIR"] = os.path.join(_PASTA, "relatorios")
+os.environ["D_LIST_PASTA_COMPARTILHADA"] = ""
+for _variavel, _subpasta in (("RELATORIOS", "relatorios"), ("APROVACAO", "aprovacao"),
+                             ("ACOMPANHAMENTO", "acompanhamento"), ("ENVIO", "envio")):
+    os.environ[f"D_LIST_{_variavel}_DIR"] = os.path.join(_PASTA, _subpasta)
 atexit.register(shutil.rmtree, _PASTA, ignore_errors=True)

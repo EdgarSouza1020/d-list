@@ -1,9 +1,10 @@
-﻿import pandas as pd
+import pandas as pd
 import pytest
 from openpyxl import load_workbook
 
+from app import config
 from app.relatorio import (
-    corpo_email, dados_comprador, gerar_todos, ler_contatos, tabela_itens,
+    corpo_email, dados_comprador, gerar_todos, gravar_comprador, ler_contatos, tabela_itens,
 )
 
 GERACAO = pd.Timestamp("2026-12-10 08:00")
@@ -53,10 +54,11 @@ def test_gera_um_arquivo_por_comprador_mais_o_da_diretoria_e_o_manifest(tmp_path
     assert arquivos == [
         "D-LIST 2026-12 - Comprador - Ana Souza.xlsx",
         "D-LIST 2026-12 - Comprador - Bia Lima.xlsx",
-        "D-LIST 2026-12 - Comprador - Caio Dias.xlsx",  # sem sugestão, mas recebe o relatório
         "D-LIST 2026-12 - Diretoria.xlsx",
-    ]  # "Sem informação" não tem a quem enviar
-    assert len(list(pasta.glob("*.html"))) == 4
+    ]  # Caio Dias (sem item sugerido) e "Sem informação" não recebem
+    assert not list(pasta.glob("*.html")) and not (pasta / "manifest.csv").exists()
+    # o material do n8n fica à parte, longe da pasta do time comercial
+    assert len(list((config.ENVIO_DIR / "2026-12").glob("*.html"))) == 3
 
 
 def test_manifest_traz_numeros_assunto_e_o_email_quando_ha_contatos(tmp_path):
@@ -64,9 +66,9 @@ def test_manifest_traz_numeros_assunto_e_o_email_quando_ha_contatos(tmp_path):
     contatos.write_text("nome;email\nAna Souza;ana@empresa.com\nDiretoria;diretor@empresa.com\n",
                         encoding="utf-8")
 
-    pasta = gerar_todos(_resultado(), tmp_path, GERACAO, contatos=contatos)
-    manifest = pd.read_csv(pasta / "manifest.csv", sep=";", encoding="utf-8-sig",
-                           keep_default_na=False).set_index("destinatario")
+    gerar_todos(_resultado(), tmp_path, GERACAO, contatos=contatos)
+    manifest = pd.read_csv(config.ENVIO_DIR / "2026-12" / "manifest.csv", sep=";",
+                           encoding="utf-8-sig", keep_default_na=False).set_index("destinatario")
 
     assert manifest.loc["Ana Souza", "email"] == "ana@empresa.com"
     assert manifest.loc["Bia Lima", "email"] == ""
@@ -75,7 +77,7 @@ def test_manifest_traz_numeros_assunto_e_o_email_quando_ha_contatos(tmp_path):
     assunto = "D-LIST 12/2026: {} na sua carteira"
     assert manifest.loc["Ana Souza", "assunto"] == assunto.format("2 itens sugeridos")
     assert manifest.loc["Bia Lima", "assunto"] == assunto.format("1 item sugerido")
-    assert manifest.loc["Caio Dias", "itens_sugeridos"] == 0
+    assert "Caio Dias" not in manifest.index  # sem item sugerido: sem e-mail
     assert manifest.loc["Diretoria", "email"] == "diretor@empresa.com"
     assert manifest.loc["Diretoria", "itens_sugeridos"] == 4  # inclui quem está sem comprador
 
@@ -102,10 +104,12 @@ def test_excel_do_comprador_tem_resumo_itens_alertas_e_como_ler(tmp_path):
     assert livro["Alertas de itens novos"]["C3"].value == "Produto 4"
 
 
-def test_comprador_sem_sugestao_recebe_o_relatorio_com_aviso(tmp_path):
-    pasta = gerar_todos(_resultado(), tmp_path, GERACAO, contatos=tmp_path / "x.csv")
+def test_excel_de_comprador_sem_sugestao_traz_o_aviso(tmp_path):
+    resultado = _resultado()
+    dados = gravar_comprador("Caio Dias", resultado[resultado["comprador"] == "Caio Dias"],
+                             tmp_path, GERACAO, tmp_path)
 
-    livro = load_workbook(pasta / "D-LIST 2026-12 - Comprador - Caio Dias.xlsx")
+    livro = load_workbook(dados["arquivo"])
 
     assert livro["Resumo"]["A4"].value == "0"
     assert "Nenhum item" in livro["Resumo"]["A9"].value

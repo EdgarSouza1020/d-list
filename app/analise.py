@@ -24,7 +24,8 @@ from app.dossie import indice_de_preco
 from app.metrics import compute_metrics, variacao_anual
 from app.novos import marcar_alertas, marcar_novos
 from app.sales import (
-    filter_eligible, keep_closed_months, normalize_sales, remove_excluded_departments,
+    check_sales_are_current, filter_eligible, keep_closed_months, normalize_sales,
+    remove_excluded_departments,
 )
 from app.stock import keep_active_products, read_stock, stock_summary
 
@@ -43,6 +44,11 @@ def main() -> None:
     hoje = pd.Timestamp.today()
 
     bruto = load_all_sales()
+    check_sales_are_current(bruto, hoje)
+    idade_mercado = (hoje - pd.Timestamp(MERCADO_PATH.stat().st_mtime, unit="s")).days
+    if idade_mercado > 40:
+        print(f"Aviso: o arquivo do mercado ({MERCADO_PATH.name}) tem {idade_mercado} dias. "
+              "Faça a raspagem do mês antes de rodar.")
     print(f"Vendas carregadas: {bruto['mes_ref'].min():%m/%Y} a {bruto['mes_ref'].max():%m/%Y}")
     sem_departamentos = remove_excluded_departments(bruto)
 
@@ -56,7 +62,7 @@ def main() -> None:
     classificacao = classify_items(metricas)
     gravar_parquet(funil.etapas_previas([
         (f"Itens com venda na base (desde {bruto['mes_ref'].min():%m/%Y})", bruto),
-        ("Sem Açougue e FLV", sem_departamentos),
+        ("Sem Açougue, FLV e Almoxarifado", sem_departamentos),
         ("Ativos em alguma loja da bandeira (não bloqueados)", ativos),
         ("Com código de barras real e não pesáveis", sales),
         ("Com venda no ano móvel: entram na análise", metricas),

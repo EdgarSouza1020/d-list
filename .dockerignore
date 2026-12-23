@@ -1,0 +1,14 @@
+.git
+.venv
+.vscode
+.pytest_cache
+__pycache__
+.env
+data
+docs
+tests
+deploy
+*.pptx
+*.xlsx
+pode_excluir.py
+rodar.bat

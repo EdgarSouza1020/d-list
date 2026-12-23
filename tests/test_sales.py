@@ -1,6 +1,8 @@
 import pandas as pd
 
-from app.sales import normalize_sales
+import pytest
+
+from app.sales import check_sales_are_current, normalize_sales
 
 
 def _base():
@@ -28,3 +30,17 @@ def test_normalize_aceita_o_gerente_por_departamento():
 
     assert r.loc[0, "gerente"] == "Ana"
     assert r.loc[0, "mes_ref"] == pd.Timestamp("2026-01-01")
+
+def test_vendas_ate_o_ultimo_mes_fechado_passam():
+    vendas = pd.DataFrame({"mes_ref": [pd.Timestamp("2026-10-01"), pd.Timestamp("2026-11-01")]})
+
+    check_sales_are_current(vendas, pd.Timestamp("2026-12-10"))  # não levanta
+
+
+def test_vendas_atrasadas_param_a_analise_com_mensagem_clara():
+    vendas = pd.DataFrame({"mes_ref": [pd.Timestamp("2026-09-01"), pd.Timestamp("2026-10-01")]})
+
+    with pytest.raises(SystemExit) as erro:
+        check_sales_are_current(vendas, pd.Timestamp("2026-12-10"))
+
+    assert "10/2026" in str(erro.value) and "11/2026" in str(erro.value)

@@ -8,7 +8,8 @@ import xlsxwriter
 
 from app import acompanhamento as acomp
 from app import aprovacao, config
-from app.relatorio import SEM_COMPRADOR, _limpar_nome
+from app.formato import nome_seguro
+from app.relatorio import SEM_COMPRADOR
 from app.relatorio_excel import (
     AZUL, AZUL_ESCURO, DOURADO, VERMELHO, cartao, formatos, pagina, tabela_pequena, valor,
 )
@@ -187,7 +188,7 @@ def gerar_todos(decisoes: pd.DataFrame, estoque: pd.DataFrame,
             andamento = None
             if campo == "gerente":
                 andamento = aprovacao.andamento(decisoes[decisoes["gerente"] == nome])
-            _gravar(pasta / f"Acompanhamento - {rotulo} - {_limpar_nome(nome)}.xlsx",
+            _gravar(pasta / f"Acompanhamento - {rotulo} - {nome_seguro(nome)}.xlsx",
                     f"D-LIST  ·  Acompanhamento do estoque  ·  {rotulo}: {nome}",
                     f"Itens aprovados para a D-LIST  ·  {posicao}", parte, grupo, andamento)
     _gravar(pasta / "Acompanhamento - Diretoria.xlsx",

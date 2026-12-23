@@ -37,9 +37,9 @@ COMO_LER = [
     ("Para que serve", "Lista os itens que o sistema sugere tirar do sortimento (D-LIST). O "
      "sistema SUGERE; a decisão é sempre de uma pessoa."),
     ("Quem é comparado com quem", "Cada item só é comparado com os outros do mesmo subgrupo e da "
-     "mesma bandeira, no ano móvel (últimos 12 meses fechados). Açougue e FLV ficam de fora. "
-     f"Subgrupo com menos de {MIN_SKUS_SUBGRUPO} itens comparáveis não é analisado, e item com "
-     "menos de 90 dias de venda está em maturação."),
+     "mesma bandeira, no ano móvel (últimos 12 meses fechados). Açougue, FLV e Almoxarifado "
+     f"ficam de fora. Subgrupo com menos de {MIN_SKUS_SUBGRUPO} itens comparáveis não é "
+     "analisado, e item com menos de 90 dias de venda está em maturação."),
     ("Etapa 1: quadrante", "Venda em R$ (contra o item do meio do subgrupo) e margem % (contra a "
      "margem do subgrupo). Estrela, Nicho e Atenção ficam. Só o D-List segue."),
     ("Etapa 2: quartil", "Entre os D-List, avança quem está no pior quartil (os 25% mais fracos) "

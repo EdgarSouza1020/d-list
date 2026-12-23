@@ -1,118 +1,152 @@
-﻿# Deploy no servidor Linux
+# Deploy no servidor Linux (container FastAPI + n8n)
 
-O cálculo é um comando só (`python main.py --so-calcular`), agendado pelo n8n, pelo cron ou por
-outro agendador. Ele busca os arquivos do gestor, calcula, grava os arquivos de trabalho em
-`D_LIST_DATA_DIR/output` (o que a tela lê).
+O d-list roda em um **container** com uma API (FastAPI), igual aos outros projetos: o n8n chama a
+API por HTTP, dentro da rede `n8n_default`. O projeto fica em
+`/DKR/volumes/scripts/comercial/d-list`.
 
-## 0. Diferenças do seu computador para o servidor (confira antes)
-| Ponto | O que fazer |
-|---|---|
-| **Versão do Python** | O desenvolvimento usa Python 3.14. O servidor precisa ter **a mesma versão** (ou outra que as bibliotecas de `requirements.txt` aceitem, no mínimo 3.11). Se a distribuição do servidor trouxer uma mais antiga, instale a certa com `pyenv` ou `uv` |
-| **Os arquivos do gestor** | O desenvolvimento lê as vendas dos Excel por ano; **o servidor vai ler o `vendas.parquet`**. Teste com um parquet de verdade do gestor antes de ir para produção: os nomes das colunas precisam bater |
-| **Maiúsculas e minúsculas** | No Linux `Estoque.parquet` e `estoque.parquet` são arquivos diferentes. Mantenha os nomes exatamente como em `app/config.py` |
-| **Pasta de rede (CIFS)** | Nunca foi testada no Linux (só o código). Teste `mount` e a busca antes de agendar |
-| **Fuso horário** | O pacote `tzdata` está no `requirements.txt` (o servidor mínimo pode não ter) |
-| **Rodar sozinho** | O cálculo e a tela precisam de serviços próprios (veja as seções 4 e 5), e não de um terminal aberto |
+## 0. O desenho
 
-## 1. Instalação
+```
+n8n  ──HTTP──►  container d-list (api.py)  ──roda──►  main.py
+ │                   │
+ │                   ├─ lê   : /dados/input (vendas em Excel, estoque, export.xlsx do mercado)
+ │                   │         /bi = MOUNT-BI = \\bi\analytics\d-list (parquets do B.I, quando existirem)
+ │                   ├─ grava: /compartilhada = MOUNT-COMERCIAL/Analise D-LIST  (só o que o time usa)
+ │                   │            ├─ Relatorios/AAAA-MM/              só os Excel (compradores e diretoria)
+ │                   │            ├─ Aprovacao/AAAA-MM/               uma planilha por comprador
+ │                   │            └─ Acompanhamento de Estoque/       estoque por loja dos itens aprovados
+ │                   └─ grava: /dados/output/envio/  (de trabalho: manifest, HTML dos e-mails)
+ └─ recebe da API os e-mails prontos (assunto, destinatário, HTML) e baixa os Excel para anexar
+```
+
+O script **não envia e-mail**: a API devolve ao n8n tudo pronto e o n8n envia. O n8n **não precisa
+montar nenhuma pasta**: os Excel vêm pela própria API. Três fluxos (arquivos em `deploy/n8n/`):
+
+| Quando | Chamada da API | O que faz |
+|---|---|---|
+| **Dia 10, 7h** | `POST /mensal` | analisa, gera os Excel, cria as planilhas de aprovação e devolve um e-mail por comprador |
+| **Toda segunda, 8h** | `POST /pendencias` | devolve quem ainda não respondeu (comprador ou gerente), com o lembrete pronto |
+| **Todo dia, 8h** | `POST /acompanhamento` | traz o estoque do dia e atualiza o acompanhamento dos itens aprovados |
+
+Só roda uma coisa por vez: se o n8n chamar enquanto outra execução está em andamento, a API responde
+409. Se o `main.py` falhar (vendas atrasadas, pasta fora do ar...), responde 500 com o fim do log, e o
+fluxo manda esse texto para o administrador.
+
+## 1. Antes de ligar: os dados do mês
+- **Vendas:** por enquanto são os Excel por ano (`2025.xlsx`, `2026.xlsx`...) em
+  `/DKR/volumes/scripts/comercial/d-list/data/input/`, copiados à mão **até o dia 9**, com o mês
+  anterior fechado. (O script **não** lê Excel do B.I. Quando o coordenador gerar o parquet de
+  vendas em `MOUNT-BI`, descomente as duas linhas de vendas no `docker-compose.yml`: o parquet passa a
+  ter prioridade.)
+  Se os dados estiverem atrasados, o script **para** com a mensagem "as vendas vão só até MM/AAAA" e
+  não gera nada com dados velhos (você recebe o erro por e-mail).
+- **Mercado (Nielsen):** a raspagem do mês é salva como `export.xlsx` em
+  `/DKR/volumes/scripts/comercial/d-list/data/input/` **antes do dia 10**. Com mais de 40 dias, o
+  script avisa no log.
+- **Estoque:** por enquanto é o `fato_produto_unidade_estoque.parquet` que estiver em `data/input/`.
+  **Atenção:** o acompanhamento diário usa esse arquivo; se ninguém o atualizar, o acompanhamento
+  repete o estoque do último arquivo. Quando o coordenador gerar o parquet diário em `MOUNT-BI`,
+  descomente as duas linhas de estoque no `docker-compose.yml` e o script o traz sozinho todo dia.
+- **E-mails:** `data/contatos.csv` (colunas `nome` e `email`) com cada comprador, cada gerente
+  (**Eduardo, Érica, Douglas**, como aparecem na base) e uma linha `Diretoria`. Quem não está lá não
+  recebe e-mail, e o resumo do dia 10 avisa quem faltou.
+
+## 2. Instalação (uma vez)
 ```bash
-git clone <repositório> /opt/d-list && cd /opt/d-list
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+cd /DKR/volumes/scripts/comercial
+git clone <repositório> d-list && cd d-list
+mkdir -p data/input data/output
+# copie para data/input o export.xlsx e, para data/, o contatos.csv
 ```
-O usuário que roda o agendamento precisa de leitura e escrita em `D_LIST_DATA_DIR`.
+Confira no `docker-compose.yml` os dois caminhos montados (`MOUNT-COMERCIAL/Analise D-LIST` e
+`MOUNT-BI`). Depois:
+```bash
+docker compose up -d --build
+docker logs d-list            # deve mostrar "Uvicorn running on http://0.0.0.0:8000"
+curl http://127.0.0.1:8010/   # {"status":"no ar","em_execucao":false}
+```
+- `./data` do projeto vira `/dados` no container (input, arquivos de trabalho e contatos).
+- A rede `n8n_default` já existe (é a do seu n8n). Dentro dela o n8n chama `http://d-list:8000`.
+- Para atualizar o código: `git pull && docker compose up -d --build`.
 
-## 2. Pasta de rede (CIFS) do gestor
-O script **não guarda senha**. O sistema monta o compartilhamento e o script só pede
-`mount <ponto>` se ele ainda não estiver montado.
+## 3. As pastas de rede
+As duas pastas já estão **montadas no servidor** e o compose as repassa ao container. O script não
+guarda senha.
+- **Área comercial (leitura e escrita):** `/DKR/volumes/scripts/comercial/MOUNT-COMERCIAL`
+  (`//redetop.com.br/arquivosx/Central de Negocios/Comercial`). O script grava em
+  `MOUNT-COMERCIAL/Analise D-LIST`. A conta usada na montagem precisa de **escrita** nessa pasta.
+- **B.I (somente leitura):** `/DKR/volumes/scripts/comercial/MOUNT-BI` (`\\bi\analytics\d-list`),
+  de onde virão os parquets de vendas e estoque quando o coordenador começar a gerá-los.
 
-`/etc/dlist/cifs.cred` (`chmod 600`, dono = usuário que roda o script):
-```
-username=usuario_de_leitura
-password=...
-domain=EMPRESA
-```
-`/etc/fstab` (uma linha; a opção `user` deixa o usuário comum montar):
-```
-//SERVIDOR/compartilhamento  /mnt/gestor  cifs  credentials=/etc/dlist/cifs.cred,ro,vers=3.0,uid=dlist,gid=dlist,noauto,user  0 0
-```
-Teste: `mount /mnt/gestor && ls /mnt/gestor`. Use uma conta **somente leitura**: o script só copia.
+Confira com `mount | grep MOUNT`. Se uma delas **não** estiver montada (por exemplo, depois de
+reiniciar o servidor), a pasta é só uma pasta vazia no disco: o container não vê os arquivos reais e
+o time comercial não vê o que o script gravar. Garanta que as montagens subam no boot, **antes** do
+Docker (`_netdev`, `nofail` e, se preciso, `x-systemd.requires=`), e reinicie o container depois de
+remontar.
 
-## 3. Variáveis de ambiente
+Permissões sugeridas (no Windows): o time comercial **edita** `Aprovacao/` e só **lê** `Relatorios/` e
+`Acompanhamento de Estoque/`, para ninguém apagar um relatório sem querer.
+
+## 4. O n8n
+1. Em **Workflows > Import from File**, importe os três arquivos de `deploy/n8n/`.
+2. Em cada nó **Send Email**, escolha a credencial SMTP e troque o remetente
+   (`SEU_EMAIL@redetop.com.br`).
+3. No nó **Configuração** (o 1º depois do gatilho), preencha `email_teste` e `email_admin`.
+   Deixe `modo_teste = true`: **todos os e-mails vão para você**, com o nome do destinatário real no
+   assunto.
+4. Rode cada fluxo com o botão **Teste manual** e confira os e-mails.
+5. Quando estiver tudo certo, mude `modo_teste` para `false` e **ative** os três fluxos.
+
+Se o n8n não alcançar `http://d-list:8000`, confira se os dois containers estão na rede `n8n_default`
+(`docker network inspect n8n_default`).
+
+O que cada fluxo faz:
+- **1 Mensal:** chama `/mensal`; envia um resumo ao administrador (quantos relatórios, quem está sem
+  e-mail); para cada comprador baixa o Excel (`/anexo`) e envia o e-mail com o texto e o anexo; se der
+  erro, avisa o administrador.
+- **2 Lembrete semanal:** chama `/pendencias` e envia um lembrete a cada comprador ou gerente que ainda
+  não respondeu. Com tudo respondido, não envia nada.
+- **3 Acompanhamento diário:** chama `/acompanhamento`. Só avisa se falhar.
+
+O visual dos e-mails (cores, assinatura) está em `app/email_layout.py` e `app/assinatura.py`. Para
+usar a assinatura oficial, substitua o `app/assinatura.py` pelo do outro projeto.
+
+## 5. Como é a aprovação
+- Dia 10 o script cria, para cada comprador, `Aprovacao/AAAA-MM/D-LIST AAAA-MM - Aprovação - <nome>.xlsx`
+  com os itens sugeridos a ele. **Nunca sobrescreve** uma planilha que já existe.
+- O **comprador** e o **gerente** abrem a mesma planilha e marcam *Aprovar* ou *Rejeitar* em cada
+  item. Só é aprovado quem os **dois** aprovam.
+- No Excel em rede, uma pessoa edita por vez: comprador e gerente devem abrir em momentos diferentes.
+- O acompanhamento diário lê **todas** as planilhas de `Aprovacao/` e usa os itens aprovados. Um item
+  aprovado continua no acompanhamento nos meses seguintes.
+- Sem comprador no cadastro, o item sugerido não entra em nenhuma planilha. O script avisa quantos
+  foram.
+
+## 6. Variáveis de ambiente (já definidas no `docker-compose.yml`)
 | Variável | Para que serve |
 |---|---|
-| `D_LIST_DATA_DIR` | pasta de dados (input e output). Padrão: `data/` do projeto |
-| `D_LIST_APROVACAO_DIR` | pasta compartilhada da planilha de aprovação. Padrão: `output/aprovacao` |
-| `D_LIST_ACOMPANHAMENTO_DIR` | pasta dos Excel do acompanhamento diário. Padrão: `output/acompanhamento` |
-| `D_LIST_CIFS_MOUNT_POINT` | ponto de montagem (ex.: `/mnt/gestor`) |
-| `D_LIST_SALES_SOURCE_DIR` / `D_LIST_SALES_PATTERN` | pasta e padrão do parquet quinzenal de vendas |
+| `D_LIST_DATA_DIR` | pasta de dados (input e arquivos de trabalho). No container: `/dados` |
+| `D_LIST_PASTA_COMPARTILHADA` | a pasta compartilhada. Dela saem `Relatorios/`, `Aprovacao/` e `Acompanhamento de Estoque/` |
+| `D_LIST_RELATORIOS_DIR`, `D_LIST_APROVACAO_DIR`, `D_LIST_ACOMPANHAMENTO_DIR` | trocam uma das três subpastas (opcional) |
+| `D_LIST_ENVIO_DIR` | onde ficam o `manifest.csv`, os e-mails em HTML e o `pendencias.csv`. Padrão: `data/output/envio/` |
+| `D_LIST_SALES_SOURCE_DIR` / `D_LIST_SALES_PATTERN` | pasta e padrão do parquet mensal de vendas |
 | `D_LIST_STOCK_SOURCE_DIR` / `D_LIST_STOCK_PATTERN` | pasta e padrão do parquet diário de estoque |
 
-Sem as pastas de origem, o script usa o que já estiver em `data/input/`.
-Ele pega o arquivo **mais recente** que combine com o padrão, confere que é um parquet legível
-e só então troca o do input (nunca deixa um arquivo pela metade). Se o arquivo do gestor tiver
-mais de 2 dias, registra um aviso no log.
+O script pega o arquivo **mais recente** que combine com o padrão, confere que é um parquet legível e
+só então troca o do input (nunca deixa um arquivo pela metade). Avisa no log se as vendas tiverem mais
+de 40 dias, ou o estoque, mais de 2.
 
-## 4. Agendamento
-- Estoque muda todo dia e as vendas a cada 15 dias: rode `python main.py --so-calcular` **uma vez por dia**
-  (ou, no mínimo, a cada 15 dias, logo depois de o gestor gerar as vendas).
-- Código de saída: 0 ok, 1 falha ao buscar os arquivos (o log diz qual).
+## 7. A tela (Streamlit)
+A tela **não faz parte do container** (a imagem só tem a análise e a API). Rode-a no seu computador ou
+em outro lugar, apontando para os arquivos de `data/output/`. **Ela ainda não tem login** e mostra
+margem e custo: não a publique para a rede toda.
 
-## 4b. Relatórios mensais por e-mail
-Para gerar os relatórios todo dia 10 (cron, 7h):
-```
-0 7 10 * * cd /opt/d-list && .venv/bin/python main.py --so-calcular --relatorios
-```
-O comando calcula e grava, em `D_LIST_RELATORIOS_DIR/AAAA-MM/`, um Excel e um HTML por comprador, os
-da diretoria e o `manifest.csv`. **O script não envia e-mail.** O envio é um passo à parte (n8n,
-Outlook ou o que a TI preferir): para cada linha do `manifest.csv`, mandar para `email`, com o
-`assunto`, o corpo em `corpo_html` e o `anexo` (os dois arquivos estão na mesma pasta). Preencha os
-endereços em `data/contatos.csv` (colunas `nome` e `email`, mais uma linha `Diretoria`). Pule as
-linhas com `itens_sugeridos = 0`, se não quiser avisar quem não tem sugestão.
-
-## 4c. Acompanhamento diário do estoque
-Todo dia, logo depois de o gestor atualizar o estoque (cron, 8h):
-```
-0 8 * * * cd /opt/d-list && .venv/bin/python main.py --acompanhamento
-```
-O comando traz o estoque mais novo, lê as planilhas de aprovação (`D_LIST_APROVACAO_DIR`) e atualiza
-os Excel de `D_LIST_ACOMPANHAMENTO_DIR` (comprador, gerente e diretoria). Sem itens aprovados, não
-gera nada. Aponte as duas variáveis para a pasta compartilhada: o comprador e o gerente precisam
-**editar** a planilha de aprovação lá, e o usuário do script precisa de leitura e escrita nela.
-
-## 5. A tela (Streamlit)
-```bash
-.venv/bin/streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8501
-```
-A tela lê os parquets de `data/output/` (gerados pelo cálculo) e atualiza sozinha quando o cálculo
-roda de novo.
-
-**Segurança: a tela ainda NÃO tem login.** Ela mostra margem e custo.
-- Deixe `--server.address 127.0.0.1` e publique só por um proxy reverso (nginx) com HTTPS **dentro
-  da rede interna ou VPN**. Não abra a porta para a internet nem para toda a rede.
-- Antes de liberar para o time, é preciso login (`st.login`, com o login da empresa) e uma regra
-  de quem vê o quê (comprador, gerente, diretor).
-
-### Serviço da tela (systemd)
-`/etc/systemd/system/dlist-tela.service`:
-```
-[Unit]
-Description=D-List (tela)
-After=network.target
-
-[Service]
-User=dlist
-WorkingDirectory=/opt/d-list
-Environment=D_LIST_DATA_DIR=/var/lib/d-list
-ExecStart=/opt/d-list/.venv/bin/streamlit run streamlit_app.py --server.address 127.0.0.1 --server.port 8501
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-```
-Ative com `systemctl enable --now dlist-tela`. A tela fica só em `127.0.0.1`; quem atende a rede é
-o nginx (com HTTPS).
-
-## 6. Atualização dos dados com a tela no ar
-O cálculo grava os parquets (e a lista em Excel) em um arquivo temporário e troca no fim, então a tela nunca
-lê um arquivo pela metade enquanto ele roda. A tela passa a mostrar o resultado novo na próxima
-vez que alguém abrir ou atualizar a página.
+## 8. Roteiro de primeiro teste (antes de ativar os fluxos)
+1. `mount | grep MOUNT` e `ls "/DKR/volumes/scripts/comercial/MOUNT-COMERCIAL/Analise D-LIST"`.
+2. Confira `data/input/export.xlsx` e `data/contatos.csv`.
+3. `docker compose up -d --build` e `curl http://127.0.0.1:8010/`.
+4. Chame à mão (demora uns 2 minutos): `curl -X POST http://127.0.0.1:8010/mensal | head -c 600`.
+   Verifique que apareceram `Relatorios/AAAA-MM/` (só os Excel) e `Aprovacao/AAAA-MM/` (uma planilha
+   por comprador).
+5. Preencha duas linhas de uma planilha de teste e chame `POST /pendencias` e `POST /acompanhamento`.
+6. Só então importe os fluxos no n8n (em `modo_teste`, com os e-mails indo só para você).

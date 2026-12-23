@@ -8,16 +8,17 @@ envia** nada: o envio é um passo à parte.
 Saída: `<pasta>/AAAA-MM/`. O desenho do Excel está em `app/relatorio_excel.py`.
 """
 
-import re
-import unicodedata
+from html import escape
 from pathlib import Path
 
 import pandas as pd
 
+from app import aprovacao as aprovacao_mod
 from app import config, funil
+from app import email_layout as layout
 from app import relatorio_excel as excel
 from app.formato import (
-    brl, inteiro, percentual, periodo_interno, periodo_mercado, rotulo_mercado,
+    brl, inteiro, nome_seguro, percentual, periodo_interno, periodo_mercado, rotulo_mercado,
 )
 
 NAO_ANALISADOS = ("em_maturacao", "sem_comparaveis")
@@ -146,56 +147,54 @@ def dados_diretor(resultado: pd.DataFrame, previo: pd.DataFrame | None = None) -
 
 # ------------------------------------------------------------------ e-mail
 
-def _html_cartao(texto: str, rotulo: str, cor: str) -> str:
-    return (f'<td style="background:#F3F7FB;border:1px solid #DCE6F0;border-left:5px solid {cor};'
-            f'padding:12px 16px;text-align:center"><div style="font-size:22px;font-weight:bold;'
-            f'color:{cor}">{texto}</div><div style="font-size:12px;color:#627284">{rotulo}'
-            "</div></td>")
-
-
 def _html_top(lista: pd.DataFrame, com_comprador: bool) -> str:
     if lista.empty:
-        return '<p style="color:#627284">Nenhum item sugerido neste mês.</p>'
-    linhas = ""
+        return layout.paragrafo("Nenhum item sugerido neste mês.", layout.MUTED)
+    linhas = []
     for r in lista.nlargest(5, "valor_estoque").itertuples():
-        quem = f" · {r.comprador}" if com_comprador else ""
-        linhas += (
-            '<tr><td style="padding:6px 10px;border-bottom:1px solid #DCE6F0">'
-            f'{r.produto}<br><span style="color:#627284;font-size:12px">{r.subgrupo}{quem}</span>'
-            '</td><td style="padding:6px 10px;border-bottom:1px solid #DCE6F0;text-align:right">'
-            f"{brl(r.valor_estoque)}</td></tr>")
-    return ('<h3 style="color:#0B3C5D;margin:22px 0 6px">Maiores estoques parados</h3>'
-            f'<table style="border-collapse:collapse;width:100%;font-size:14px">{linhas}</table>')
+        quem = f" · {escape(str(r.comprador))}" if com_comprador else ""
+        linhas.append([
+            f'{escape(str(r.produto))}<br><span style="color:{layout.MUTED};font-size:11px">'
+            f"{escape(str(r.subgrupo))}{quem}</span>", brl(r.valor_estoque)])
+    return (layout.titulo_secao("Maiores estoques parados")
+            + layout.tabela(["Produto", "Estoque a custo"], linhas))
 
 
 def corpo_email(dados: dict, contexto: dict, saudacao: str, anexo: str,
-                diretoria: bool = False) -> str:
-    """O texto do e-mail, em HTML simples: cartões, maiores estoques e o aviso do anexo."""
-    cartoes = "".join([
-        _html_cartao(dados["itens_txt"], "itens sugeridos", "#0082C8"),
-        _html_cartao(dados["estoque_txt"], "estoque parado a custo", "#D5161D"),
-        _html_cartao(dados["venda_txt"], "venda no ano móvel", "#F9B000"),
+                diretoria: bool = False, aprovacao: str | None = None) -> str:
+    """O texto do e-mail no padrão do grupo: cartões, maiores estoques e o aviso do anexo. Com
+    `aprovacao` (nome da planilha), pede a decisão do comprador."""
+    cartoes = layout.cartoes([
+        (dados["itens_txt"], "itens sugeridos", layout.AZUL),
+        (dados["estoque_txt"], "estoque parado a custo", layout.NEG),
+        (dados["venda_txt"], "venda no ano móvel", layout.AMBAR),
     ])
     alerta = ""
     if dados["n_alertas"]:
-        alerta = (f'<p style="color:#627284">Atenção: {dados["n_alertas"]} item(ns) novo(s) em '
-                  "alerta de maturação (detalhes no anexo).</p>")
-    return (
-        '<html><body style="font-family:Calibri,Arial,sans-serif;color:#202A36;max-width:680px">'
-        '<div style="background:#0B3C5D;color:#fff;padding:16px 20px;font-size:20px;'
-        'font-weight:bold">D-LIST · Relatório mensal</div>'
-        f'<div style="background:#0082C8;color:#fff;padding:6px 20px;font-size:13px">'
-        f'{contexto["escopo"]} · Ano móvel: {contexto["periodo"]["ano_movel"]}</div>'
-        f'<p style="margin:18px 0 12px">{saudacao}</p>'
-        "<p>Segue a sugestão de D-LIST deste mês. O sistema <b>sugere</b>; a decisão é de uma "
-        "pessoa.</p>"
-        f'<table style="border-spacing:8px;width:100%"><tr>{cartoes}</tr></table>'
-        f'<p style="color:#202A36;margin:4px 0 0">{funil.resumo_em_frase(dados["funil"])}</p>'
-        f"{_html_top(dados['lista'], diretoria)}{alerta}"
-        "<p style=\"margin-top:22px\">A lista completa, com os gráficos e o comparativo com o "
-        f"subgrupo, está no anexo <b>{anexo}</b>.</p>"
-        f'<p style="color:#627284;font-size:12px">Gerado em {contexto["geracao"]:%d/%m/%Y}. Itens '
-        "com menos de 90 dias de venda não são analisados.</p></body></html>")
+        alerta = layout.destaque(f'Atenção: {dados["n_alertas"]} item(ns) novo(s) em alerta de '
+                                 "maturação (detalhes no anexo).")
+    pedido = ""
+    if aprovacao:
+        pedido = layout.destaque(
+            f"<b>O que fazer:</b> abra a planilha <b>{escape(aprovacao)}</b> (pasta Aprovacao, "
+            "no compartilhamento da área comercial) e marque <b>Aprovar</b> ou "
+            "<b>Rejeitar</b> em cada item. Só entra na D-LIST o item que você e o gerente "
+            "aprovarem.", layout.AZUL)
+    corpo = "".join([
+        layout.paragrafo(saudacao),
+        layout.paragrafo("Segue a sugestão de D-LIST deste mês. O sistema <b>sugere</b>; a "
+                         "decisão é de uma pessoa."),
+        cartoes,
+        layout.paragrafo(funil.resumo_em_frase(dados["funil"])),
+        _html_top(dados["lista"], diretoria), alerta,
+        layout.paragrafo(f"A lista completa, com os gráficos e o comparativo com o subgrupo, "
+                         f"está no anexo <b>{escape(anexo)}</b>."),
+        pedido,
+    ])
+    rodape = (f'Gerado em {contexto["geracao"]:%d/%m/%Y}. Itens com menos de 90 dias de venda '
+              "não são analisados.")
+    subtitulo = f'{escape(contexto["escopo"])} · Ano móvel: {contexto["periodo"]["ano_movel"]}'
+    return layout.moldura("Relatório mensal", subtitulo, corpo, rodape)
 
 
 # ------------------------------------------------------------------ geração
@@ -203,13 +202,6 @@ def corpo_email(dados: dict, contexto: dict, saudacao: str, anexo: str,
 def _itens(n: int) -> str:
     """'1 item sugerido', '0 itens sugeridos', '5 itens sugeridos'."""
     return f"{n} item sugerido" if n == 1 else f"{n} itens sugeridos"
-
-
-def _limpar_nome(texto: str) -> str:
-    """Nome seguro para arquivo: sem acento e sem caracteres proibidos."""
-    texto = unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode()
-    limpo = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 .,()&-]+", " ", texto)).strip()
-    return limpo.rstrip(". ")
 
 
 def ler_contatos(caminho: Path) -> dict[str, str]:
@@ -231,22 +223,24 @@ def _contexto(base: pd.DataFrame, escopo: str, geracao: pd.Timestamp, nome: str 
             "geracao": geracao, "subtitulo": subtitulo}
 
 
-def gravar_comprador(nome: str, carteira: pd.DataFrame, pasta: Path,
-                     geracao: pd.Timestamp) -> dict:
-    """O Excel e o e-mail de um comprador. Devolve os dados para o manifest."""
+def gravar_comprador(nome: str, carteira: pd.DataFrame, pasta: Path, geracao: pd.Timestamp,
+                     envio: Path) -> dict:
+    """O Excel (em `pasta`) e o e-mail (em `envio`) de um comprador. Devolve os do manifest."""
     dados = dados_comprador(carteira)
     contexto = _contexto(carteira, f"Comprador: {nome}", geracao, nome)
-    arquivo = pasta / f"D-LIST {geracao:%Y-%m} - Comprador - {_limpar_nome(nome)}.xlsx"
+    arquivo = pasta / f"D-LIST {geracao:%Y-%m} - Comprador - {nome_seguro(nome)}.xlsx"
     excel.escrever_comprador(arquivo, dados, contexto)
-    corpo = arquivo.with_suffix(".html")
-    corpo.write_text(corpo_email(dados, contexto, f"Olá, {nome.split()[0]}!", arquivo.name),
-                     encoding="utf-8")
+    corpo = envio / arquivo.with_suffix(".html").name
+    aprovacao = aprovacao_mod.nome_do_arquivo(geracao, nome)
+    corpo.write_text(corpo_email(dados, contexto, f"Olá, {nome.split()[0]}!", arquivo.name,
+                                 aprovacao=aprovacao), encoding="utf-8")
     return {"tipo": "comprador", "destinatario": nome, "arquivo": arquivo, "corpo": corpo,
+            "aprovacao": aprovacao,
             "assunto": f"D-LIST {geracao:%m/%Y}: {_itens(dados['itens'])} na sua carteira",
             "itens": dados["itens"], "estoque": dados["estoque"]}
 
 
-def gravar_diretor(resultado: pd.DataFrame, pasta: Path, geracao: pd.Timestamp,
+def gravar_diretor(resultado: pd.DataFrame, pasta: Path, geracao: pd.Timestamp, envio: Path,
                    previo: pd.DataFrame | None = None) -> dict:
     """O consolidado da diretoria: resumo, por comprador, por departamento e todos os itens."""
     dados = dados_diretor(resultado, previo)
@@ -254,7 +248,7 @@ def gravar_diretor(resultado: pd.DataFrame, pasta: Path, geracao: pd.Timestamp,
     arquivo = pasta / f"D-LIST {geracao:%Y-%m} - Diretoria.xlsx"
     excel.escrever_diretor(arquivo, dados, contexto)
     contexto["escopo"] = "Visão da diretoria (Rede Top e Preceiro)"
-    corpo = arquivo.with_suffix(".html")
+    corpo = envio / arquivo.with_suffix(".html").name
     corpo.write_text(corpo_email(dados, contexto, "Olá!", arquivo.name, diretoria=True),
                      encoding="utf-8")
     return {"tipo": "diretoria", "destinatario": "Diretoria", "arquivo": arquivo, "corpo": corpo,
@@ -264,27 +258,33 @@ def gravar_diretor(resultado: pd.DataFrame, pasta: Path, geracao: pd.Timestamp,
 
 def gerar_todos(resultado: pd.DataFrame, pasta: Path | None = None,
                 geracao: pd.Timestamp | None = None, contatos: Path | None = None,
-                previo: pd.DataFrame | None = None) -> Path:
-    """Gera o relatório de cada comprador, o da diretoria e o `manifest.csv`. Devolve a pasta."""
+                previo: pd.DataFrame | None = None, envio: Path | None = None) -> Path:
+    """Gera o Excel de cada comprador e o da diretoria em `pasta` (a que o time comercial vê).
+    Os e-mails em HTML e o `manifest.csv`, que são só do n8n, vão para `envio`.
+    Devolve a pasta dos Excel."""
     geracao = pd.Timestamp(geracao or pd.Timestamp.today()).normalize()
     pasta = Path(pasta or config.RELATORIOS_DIR) / f"{geracao:%Y-%m}"
+    envio = Path(envio or config.ENVIO_DIR) / f"{geracao:%Y-%m}"
     pasta.mkdir(parents=True, exist_ok=True)
+    envio.mkdir(parents=True, exist_ok=True)
     emails = ler_contatos(contatos if contatos is not None else config.CONTATOS_PATH)
     if previo is None and config.FUNIL_PREVIO_PATH.exists():
         previo = pd.read_parquet(config.FUNIL_PREVIO_PATH)
 
-    relatorios = [
-        gravar_comprador(nome, resultado[resultado["comprador"] == nome], pasta, geracao)
-        for nome in sorted(resultado["comprador"].dropna().unique(), key=str)
+    sugeridos = resultado[resultado["sugerido_dlist"]]
+    relatorios = [  # quem não tem item sugerido não recebe relatório nem e-mail
+        gravar_comprador(nome, resultado[resultado["comprador"] == nome], pasta, geracao, envio)
+        for nome in sorted(sugeridos["comprador"].dropna().unique(), key=str)
         if nome != SEM_COMPRADOR
     ]
-    relatorios.append(gravar_diretor(resultado, pasta, geracao, previo))
+    relatorios.append(gravar_diretor(resultado, pasta, geracao, envio, previo))
 
     manifest = pd.DataFrame([{
         "tipo": r["tipo"], "destinatario": r["destinatario"],
         "email": emails.get(str(r["destinatario"]).strip().lower(), ""),
         "assunto": r["assunto"], "anexo": r["arquivo"].name, "corpo_html": r["corpo"].name,
+        "planilha_aprovacao": r.get("aprovacao", ""), "mes": f"{geracao:%Y-%m}",
         "itens_sugeridos": r["itens"], "estoque_parado": round(r["estoque"], 2),
     } for r in relatorios])
-    manifest.to_csv(pasta / "manifest.csv", index=False, sep=";", encoding="utf-8-sig")
+    manifest.to_csv(envio / "manifest.csv", index=False, sep=";", encoding="utf-8-sig")
     return pasta

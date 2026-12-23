@@ -9,9 +9,11 @@
     python main.py --sem-calculo --relatorios    gera os relatórios com o último cálculo
     python main.py --acompanhamento  atualiza o acompanhamento diário do estoque dos itens
                                      aprovados (agendador diário)
+    python main.py --pendencias      lista quem ainda não respondeu a planilha de aprovação
+                                     (agendador semanal)
 
-Os relatórios do mês também criam a planilha de aprovação (comprador e gerente marcam Aprovar ou
-Rejeitar). Sem opção, o main.py também atualiza o acompanhamento.
+Os relatórios do mês também criam a planilha de aprovação de cada comprador (comprador e gerente
+marcam Aprovar ou Rejeitar). Sem opção, o main.py também atualiza o acompanhamento.
 
 Se as pastas de rede do gestor estiverem configuradas (ver deploy/README.md), traz antes os
 arquivos mais novos.
@@ -53,6 +55,26 @@ def _acompanhar() -> None:
         print(f"Acompanhamento do estoque gerado em: {pasta}")
 
 
+def _criar_planilhas_de_aprovacao(resultado: pd.DataFrame) -> None:
+    """Uma planilha de aprovação por comprador. As que já existem ficam como estão."""
+    feito = aprovacao.gravar_planilhas(resultado, pd.Timestamp.today())
+    print(f"Planilhas de aprovação: {len(feito['criadas'])} criadas, "
+          f"{len(feito['mantidas'])} já existiam (mantidas, com as respostas).")
+    if feito["sem_comprador"]:
+        print(f"Atenção: {feito['sem_comprador']} itens sugeridos estão sem comprador no "
+              "cadastro e ficaram fora das planilhas de aprovação.")
+
+
+def _pendencias() -> None:
+    """Quem ainda não respondeu a planilha de aprovação: o n8n manda o lembrete."""
+    contatos = relatorio.ler_contatos(config.CONTATOS_PATH)
+    tabela = aprovacao.pendencias(aprovacao.ler_decisoes(), contatos)
+    destino = config.ENVIO_DIR / "pendencias.csv"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tabela.to_csv(destino, index=False, sep=";", encoding="utf-8-sig")
+    print(f"{len(tabela)} pessoas com decisão pendente. Lista em: {destino}")
+
+
 def _buscar_arquivos(fontes: tuple = ("venda", "estoque")) -> bool:
     try:
         for fonte in fontes:
@@ -71,6 +93,8 @@ def main() -> int:
                        help="não calcula: usa o último cálculo")
     grupo.add_argument("--so-calcular", action="store_true",
                        help="só calcula, sem relatórios e sem a tela")
+    grupo.add_argument("--pendencias", action="store_true",
+                       help="lista quem ainda não respondeu a planilha de aprovação")
     grupo.add_argument("--acompanhamento", action="store_true",
                        help="só atualiza o acompanhamento diário do estoque dos itens aprovados")
     parser.add_argument("--relatorios", action="store_true",
@@ -78,6 +102,9 @@ def main() -> int:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
+    if args.pendencias:
+        _pendencias()
+        return 0
     if args.acompanhamento:
         if args.relatorios:
             parser.error("--acompanhamento não se combina com --relatorios")
@@ -97,11 +124,7 @@ def main() -> int:
         resultado = pd.read_parquet(config.RESULT_PATH)
         pasta = relatorio.gerar_todos(resultado)
         print(f"Relatórios gerados em: {pasta}")
-        planilha = aprovacao.gravar_planilha(resultado, pd.Timestamp.today())
-        if planilha:
-            print(f"Planilha de aprovação criada em: {planilha}")
-        else:
-            print("A planilha de aprovação deste mês já existe: mantida, com as respostas.")
+        _criar_planilhas_de_aprovacao(resultado)
     if calcular and gerar_relatorios and abrir_tela:  # "faz tudo"
         _acompanhar()
     if not abrir_tela:

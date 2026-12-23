@@ -2,6 +2,7 @@
 
 import io
 import re
+import unicodedata
 
 import numpy as np
 import pandas as pd
@@ -23,6 +24,13 @@ PALETA_DECIL = [
 CORES_CURVA = {"A": "#c6efce", "B": "#ffeb9c", "C": "#ffc7ce"}
 CORES_MIX = {"sim": "#c6efce", "não": "#ededed"}
 _TEXTO = "color: #000; font-weight: 600; text-align: center"
+
+def nome_seguro(texto: str) -> str:
+    """Nome seguro para arquivo: sem acento e sem caracteres proibidos."""
+    texto = unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode()
+    limpo = re.sub(r"\s+", " ", re.sub(r"[^A-Za-z0-9 .,()&-]+", " ", texto)).strip()
+    return limpo.rstrip(". ")
+
 
 COL_VAR_NOSSA = "Var. % da nossa venda (ano móvel vs 12 meses anteriores)"
 COL_VAR_MERCADO = "Var. % do mercado (período do mercado vs ano anterior)"

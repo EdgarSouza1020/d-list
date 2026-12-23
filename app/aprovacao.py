@@ -1,4 +1,4 @@
-﻿"""A planilha de aprovação: o comprador e o gerente marcam Aprovar ou Rejeitar em cada item.
+"""A planilha de aprovação: o comprador e o gerente marcam Aprovar ou Rejeitar em cada item.
 
 Todo mês o sistema cria `D-LIST AAAA-MM - Aprovação.xlsx` na pasta compartilhada
 (`D_LIST_APROVACAO_DIR`) com os itens sugeridos. **Nunca sobrescreve** uma planilha que já existe,
@@ -11,11 +11,12 @@ import pandas as pd
 import xlsxwriter
 
 from app import config
-from app.formato import rotulo_mercado
+from app.formato import nome_seguro, rotulo_mercado
+from app.sales import SEM_INFORMACAO
 
 APROVAR, REJEITAR = "Aprovar", "Rejeitar"
 APROVADO, REJEITADO, PENDENTE = "Aprovado", "Rejeitado", "Pendente"
-PADRAO_ARQUIVO = "D-LIST ????-?? - Aprovação.xlsx"
+PADRAO_ARQUIVO = "**/D-LIST ????-?? - Aprovação - *.xlsx"
 LINHA_CABECALHO = 1  # a linha 0 é a orientação
 
 COLUNAS = ["Bandeira", "Código", "Produto", "Subgrupo", "Comprador", "Gerente", "Mercado",
@@ -24,8 +25,8 @@ COLUNAS = ["Bandeira", "Código", "Produto", "Subgrupo", "Comprador", "Gerente",
 LARGURAS = [11, 10, 44, 24, 22, 22, 36, 14, 16, 16, 12, 40]
 
 
-def nome_do_arquivo(mes: pd.Timestamp) -> str:
-    return f"D-LIST {mes:%Y-%m} - Aprovação.xlsx"
+def nome_do_arquivo(mes: pd.Timestamp, comprador: str) -> str:
+    return f"D-LIST {mes:%Y-%m} - Aprovação - {nome_seguro(comprador)}.xlsx"
 
 
 def situacao(decisao_comprador, decisao_gerente) -> str:
@@ -101,25 +102,36 @@ def _desenhar(livro: xlsxwriter.Workbook, tabela: pd.DataFrame) -> None:
     ws.freeze_panes(LINHA_CABECALHO + 1, 3)
 
 
-def gravar_planilha(classificacao: pd.DataFrame, mes: pd.Timestamp,
-                    pasta: Path | None = None) -> Path | None:
-    """Cria a planilha de aprovação do mês. Devolve o caminho, ou None se ela já existia (as
-    respostas ficam como estão)."""
-    pasta = Path(pasta or config.APROVACAO_DIR)
-    arquivo = pasta / nome_do_arquivo(mes)
-    if arquivo.exists():
-        return None
-    pasta.mkdir(parents=True, exist_ok=True)
-    temporario = arquivo.with_name(f"temp_{arquivo.name}")
-    livro = xlsxwriter.Workbook(temporario)
-    _desenhar(livro, tabela_para_decidir(classificacao))
-    livro.close()
-    temporario.replace(arquivo)
-    return arquivo
+def gravar_planilhas(classificacao: pd.DataFrame, mes: pd.Timestamp,
+                     pasta: Path | None = None) -> dict:
+    """Cria a planilha de aprovação do mês de cada comprador, em `<pasta>/AAAA-MM/`.
+
+    **Nunca sobrescreve** uma planilha que já existe: as respostas ficam como estão. Os itens sem
+    comprador no cadastro não têm a quem aprovar e ficam de fora (vêm contados no resultado).
+    Devolve {"criadas": [...], "mantidas": [...], "sem_comprador": n}.
+    """
+    pasta = Path(pasta or config.APROVACAO_DIR) / f"{mes:%Y-%m}"
+    sugeridos = classificacao[classificacao["sugerido_dlist"]]
+    com_dono = sugeridos["comprador"].notna() & (sugeridos["comprador"] != SEM_INFORMACAO)
+    resultado = {"criadas": [], "mantidas": [], "sem_comprador": int((~com_dono).sum())}
+    for comprador, itens in sugeridos[com_dono].groupby("comprador"):
+        arquivo = pasta / nome_do_arquivo(mes, comprador)
+        if arquivo.exists():
+            resultado["mantidas"].append(arquivo)
+            continue
+        pasta.mkdir(parents=True, exist_ok=True)
+        temporario = arquivo.with_name(f"temp_{arquivo.name}")
+        livro = xlsxwriter.Workbook(temporario)
+        _desenhar(livro, tabela_para_decidir(itens))
+        livro.close()
+        temporario.replace(arquivo)
+        resultado["criadas"].append(arquivo)
+    return resultado
+
 
 def ler_decisoes(pasta: Path | None = None) -> pd.DataFrame:
-    """Todas as planilhas de aprovação da pasta, uma linha por item, com a `situacao` calculada
-    (Aprovado, Rejeitado ou Pendente) e o `mes_lista` de cada uma."""
+    """Todas as planilhas de aprovação da pasta (e das subpastas dos meses), uma linha por item,
+    com a `situacao` calculada (Aprovado, Rejeitado ou Pendente) e o `mes_lista` de cada uma."""
     pasta = Path(pasta or config.APROVACAO_DIR)
     partes = []
     for arquivo in sorted(p for p in pasta.glob(PADRAO_ARQUIVO) if not p.name.startswith("~$")):
@@ -146,7 +158,6 @@ def ler_decisoes(pasta: Path | None = None) -> pd.DataFrame:
                             zip(decisoes["decisao_comprador"], decisoes["decisao_gerente"])]
     return decisoes
 
-
 def aprovados(decisoes: pd.DataFrame) -> pd.DataFrame:
     """Os itens aprovados pelos dois. Se o mesmo item aparece em dois meses, vale o mais antigo."""
     ok = decisoes[decisoes["situacao"] == APROVADO].sort_values("mes_lista")
@@ -167,3 +178,30 @@ def andamento(decisoes: pd.DataFrame, por: str = "comprador") -> pd.DataFrame:
         resp_gerente=("resp_gerente", "sum"), aprovados=("aprovado", "sum"),
         rejeitados=("rejeitado", "sum"), pendentes=("pendente", "sum"),
     ).reset_index().sort_values("pendentes", ascending=False).reset_index(drop=True)
+
+COLUNAS_PENDENCIAS = ["tipo", "destinatario", "email", "assunto", "itens_pendentes", "total_itens",
+                      "aprovados", "rejeitados"]
+
+
+def pendencias(decisoes: pd.DataFrame, emails: dict[str, str]) -> pd.DataFrame:
+    """Quem ainda precisa responder, para o n8n mandar o lembrete: uma linha por comprador (itens
+    sem a decisão do comprador) e por gerente (itens sem a decisão do gerente). Item já rejeitado
+    por um dos dois não está mais pendente. `emails` = {nome em minúsculas: e-mail}."""
+    abertos = decisoes[decisoes["situacao"] == PENDENTE]
+    linhas = []
+    for tipo, resposta in (("comprador", "decisao_comprador"), ("gerente", "decisao_gerente")):
+        sem_resposta = abertos[~abertos[resposta].isin([APROVAR, REJEITAR])]
+        for nome, itens in sem_resposta.groupby(tipo):
+            if not str(nome).strip() or nome == SEM_INFORMACAO:
+                continue
+            todos = decisoes[decisoes[tipo] == nome]
+            n = len(itens)
+            linhas.append({
+                "tipo": tipo, "destinatario": nome, "email": emails.get(str(nome).lower(), ""),
+                "assunto": f"D-LIST: {n} {'item aguarda' if n == 1 else 'itens aguardam'} a sua "
+                           "decisão",
+                "itens_pendentes": n, "total_itens": len(todos),
+                "aprovados": int((todos["situacao"] == APROVADO).sum()),
+                "rejeitados": int((todos["situacao"] == REJEITADO).sum()),
+            })
+    return pd.DataFrame(linhas, columns=COLUNAS_PENDENCIAS)

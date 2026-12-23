@@ -23,7 +23,7 @@ MIN_BARCODE_LEN = 8
 DEPARTAMENTOS_MANTIDOS = ("mercearia doce", "bazar")
 PRODUTO_IGNORADO = "vale gas"
 # Departamentos fora do escopo da D-LIST (decisão do negócio): saem logo no início.
-DEPARTAMENTOS_EXCLUIDOS = ("acougue", "flv")
+DEPARTAMENTOS_EXCLUIDOS = ("acougue", "flv", "almoxarifado")
 BARRAS_MANTIDAS = frozenset({"4918455"})
 
 # Nome padronizado (ja sem acento e sem simbolos) -> nome final usado no projeto
@@ -99,7 +99,7 @@ def _sem_acento(texto: pd.Series) -> pd.Series:
 
 
 def remove_excluded_departments(sales: pd.DataFrame) -> pd.DataFrame:
-    """Tira os departamentos fora do escopo (Açougue e FLV), antes de qualquer outra regra."""
+    """Tira os departamentos fora do escopo (Açougue, FLV, Almoxarifado), antes das outras."""
     fora = _sem_acento(sales["departamento"]).isin(DEPARTAMENTOS_EXCLUIDOS)
     return sales[~fora].reset_index(drop=True)
 
@@ -118,6 +118,17 @@ def filter_eligible(sales: pd.DataFrame) -> pd.DataFrame:
     pesavel = sales["cod_produto"].isin(weighable_products(sales))
     return sales[(tem_codigo & ~pesavel) | forced_keep(sales)].reset_index(drop=True)
 
+
+def check_sales_are_current(sales: pd.DataFrame, as_of: pd.Timestamp) -> None:
+    """Para a análise, com mensagem clara, se as vendas não chegam ao último mês fechado.
+    Com a base atrasada, o mês mais recente ficaria de fora e distorceria todas as métricas."""
+    ultimo_fechado = pd.Timestamp(as_of).normalize().replace(day=1) - pd.DateOffset(months=1)
+    ultimo = sales["mes_ref"].max()
+    if ultimo < ultimo_fechado:
+        raise SystemExit(
+            f"As vendas vão só até {ultimo:%m/%Y}, mas o último mês fechado é "
+            f"{ultimo_fechado:%m/%Y}. Atualize o arquivo de vendas do gestor antes de rodar."
+        )
 
 def keep_closed_months(sales: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
     """Remove o mês em andamento (o de `as_of`) e qualquer mês futuro: estão incompletos."""

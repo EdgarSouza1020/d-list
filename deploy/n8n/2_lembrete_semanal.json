@@ -1,0 +1,258 @@
+{
+  "name": "D-LIST - 2 Lembrete semanal",
+  "nodes": [
+    {
+      "id": "414ee639-113a-5cdb-bee4-4ddd426f4234",
+      "name": "Toda segunda, 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "aaf7b99a-a847-531c-9c1c-08b085ccae09",
+      "name": "Teste manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a05c3137-be91-513a-9771-f64345fe3a77",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4eb90d6d-8852-52eb-8158-1e68ec248d8b",
+              "name": "modo_teste",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "b7f333f8-2b33-5c0f-aff4-41d11dda7c1c",
+              "name": "email_teste",
+              "value": "SEU_EMAIL@redetop.com.br",
+              "type": "string"
+            },
+            {
+              "id": "baf28512-da14-5a78-aca1-13929b1a77b3",
+              "name": "email_admin",
+              "value": "SEU_EMAIL@redetop.com.br",
+              "type": "string"
+            },
+            {
+              "id": "5513b352-dfe9-5541-91a3-a38db7b6dcb6",
+              "name": "api",
+              "value": "http://d-list:8000",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8b43294f-9603-52ad-9283-0a46ac2d885c",
+      "name": "Ver quem não respondeu",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api }}/pendencias",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1ccdc5b2-e15a-5ec8-9804-b9232fe0d29d",
+      "name": "Avisar erro",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "D-LIST Comercial <SEU_EMAIL@redetop.com.br>",
+        "toEmail": "={{ $('Configuração').item.json.email_admin }}",
+        "subject": "D-LIST: ERRO no lembrete semanal",
+        "emailFormat": "text",
+        "options": {},
+        "text": "={{ JSON.stringify($json).slice(0, 3000) }}"
+      }
+    },
+    {
+      "id": "807e61e3-fe95-595e-a9b7-b9e67a26ec5d",
+      "name": "Um lembrete por pessoa",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "fieldToSplitOut": "pendencias",
+        "options": {}
+      }
+    },
+    {
+      "id": "254b7741-5aed-5cd3-9fed-4414a2df13f0",
+      "name": "Tem e-mail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "45694b71-483e-506c-8b46-2cc45e2046b9",
+              "leftValue": "={{ $('Configuração').item.json.modo_teste || String($json.email || '').trim() !== '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6aa8c4fb-ed5c-5038-93b0-741e2322d1a4",
+      "name": "Enviar lembrete",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "D-LIST Comercial <SEU_EMAIL@redetop.com.br>",
+        "toEmail": "={{ $('Configuração').item.json.modo_teste ? $('Configuração').item.json.email_teste : $('Tem e-mail?').item.json.email }}",
+        "subject": "={{ ($('Configuração').item.json.modo_teste ? '[TESTE - seria para ' + $('Tem e-mail?').item.json.destinatario + '] ' : '') + $('Tem e-mail?').item.json.assunto }}",
+        "emailFormat": "html",
+        "options": {},
+        "html": "={{ $('Tem e-mail?').item.json.corpo_html }}"
+      }
+    }
+  ],
+  "connections": {
+    "Toda segunda, 8h": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teste manual": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Ver quem não respondeu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ver quem não respondeu": {
+      "main": [
+        [
+          {
+            "node": "Um lembrete por pessoa",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um lembrete por pessoa": {
+      "main": [
+        [
+          {
+            "node": "Tem e-mail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem e-mail?": {
+      "main": [
+        [
+          {
+            "node": "Enviar lembrete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

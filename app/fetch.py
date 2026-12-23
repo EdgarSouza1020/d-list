@@ -18,7 +18,7 @@ from app import config
 
 log = logging.getLogger("d-list")
 
-DIAS_ALERTA_ARQUIVO_VELHO = 2  # o gestor deveria ter gerado um arquivo mais novo que isso
+DIAS_ALERTA_ARQUIVO_VELHO = 2  # padrão: o gestor deveria ter gerado um arquivo mais novo que isso
 
 
 class FetchError(RuntimeError):
@@ -67,7 +67,8 @@ def _validar_parquet(caminho: Path) -> int:
 
 
 def fetch(
-    pasta: Path, padrao: str, destino: Path, hoje: datetime | None = None
+    pasta: Path, padrao: str, destino: Path, hoje: datetime | None = None,
+    dias_alerta: int = DIAS_ALERTA_ARQUIVO_VELHO,
 ) -> dict:
     """Copia o arquivo mais recente de `pasta` para `destino` (só se mudou) e valida.
 
@@ -97,7 +98,7 @@ def fetch(
     hoje = hoje or datetime.now()
     idade = (hoje - datetime.fromtimestamp(estat.st_mtime)).days
     avisos = []
-    if idade > DIAS_ALERTA_ARQUIVO_VELHO:
+    if idade > dias_alerta:
         avisos.append(f"{origem.name} foi gerado há {idade} dias: o gestor gerou um novo?")
     return {
         "origem": str(origem), "destino": str(destino), "copiado": copiado, "linhas": linhas,
@@ -114,7 +115,8 @@ def fetch_source(nome: str) -> dict:
         log.info("Fonte '%s' sem pasta configurada: usando o que já está no input", nome)
         return {"origem": None, "ignorado": True, "avisos": []}
     ensure_mounted(config.CIFS_MOUNT_POINT)
-    resumo = fetch(Path(fonte["pasta"]), fonte["padrao"], config.INPUT_DIR / fonte["destino"])
+    resumo = fetch(Path(fonte["pasta"]), fonte["padrao"], config.INPUT_DIR / fonte["destino"],
+                   dias_alerta=fonte["alerta_dias"])
     log.info("%s: %s (%s linhas, copiado=%s)", nome, resumo["origem"], resumo["linhas"],
              resumo["copiado"])
     return resumo

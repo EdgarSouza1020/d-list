@@ -1,0 +1,31 @@
+services:
+  d-list:
+    build: .
+    container_name: d-list
+    ports:
+      - "127.0.0.1:8010:8000"   # só para testar com curl no servidor; o n8n usa http://d-list:8000
+    volumes:
+      - ./data:/dados                                # input, arquivos de trabalho e contatos.csv
+      # a pasta que o time comercial usa (leitura e escrita)
+      - "/DKR/volumes/scripts/comercial/MOUNT-COMERCIAL/Analise D-LIST:/compartilhada"
+      # \\bi\analytics\d-list, do servidor do B.I (somente leitura)
+      - /DKR/volumes/scripts/comercial/MOUNT-BI:/bi:ro
+    environment:
+      - TZ=America/Sao_Paulo
+      - D_LIST_DATA_DIR=/dados
+      - D_LIST_PASTA_COMPARTILHADA=/compartilhada
+      # POR ENQUANTO vendas (Excel por ano) e estoque (parquet) ficam em data/input, copiados à
+      # mão. Quando o coordenador começar a gerar os parquets no B.I, descomente as linhas abaixo
+      # e ajuste os padrões de nome: o script passa a buscar o arquivo mais novo em /bi.
+      # - D_LIST_SALES_SOURCE_DIR=/bi
+      # - D_LIST_SALES_PATTERN=*venda*.parquet
+      # - D_LIST_STOCK_SOURCE_DIR=/bi
+      # - D_LIST_STOCK_PATTERN=fato_produto_unidade_estoque*.parquet
+    networks:
+      - default
+      - n8n_default
+    restart: unless-stopped
+
+networks:
+  n8n_default:
+    external: true

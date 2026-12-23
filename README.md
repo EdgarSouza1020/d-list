@@ -1,4 +1,4 @@
-# D-LIST: base quinzenal de itens para sair do sortimento
+# D-LIST: análise mensal de itens para sair do sortimento
 
 O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e entrega o resultado de
 duas formas: **uma tela (Streamlit)** com os itens sugeridos.
@@ -25,6 +25,7 @@ Opções, para quando você quer só uma parte (ou para o agendador do servidor)
 | `python main.py --sem-calculo` | não | não | sim |
 | `python main.py --sem-calculo --relatorios` | não | sim | não |
 | `python main.py --acompanhamento` | não | não | não (só atualiza o acompanhamento do estoque) |
+| `python main.py --pendencias` | não | não | não (só lista quem não respondeu a aprovação) |
 
 Em um terminal comum, use o Python do projeto: `.venv\Scripts\python main.py`. No terminal do VS Code
 basta `python main.py` (o ambiente é ativado sozinho).
@@ -68,14 +69,23 @@ Para gerar só os relatórios (o `python main.py` sem opção também os gera):
 .venv\Scripts\python main.py --relatorios
 ```
 
-Saída em `data/output/relatorios/AAAA-MM/` (ou em `D_LIST_RELATORIOS_DIR`):
+Os Excel saem em `data/output/relatorios/AAAA-MM/` (na pasta compartilhada, em `Relatorios/AAAA-MM/`,
+se `D_LIST_PASTA_COMPARTILHADA` estiver definida). **Só os Excel vão para lá**, para a pasta do time
+comercial ficar limpa:
 
 | Arquivo | O que é |
 |---|---|
 | `D-LIST AAAA-MM - Comprador - <nome>.xlsx` | o relatório de um comprador (anexo do e-mail) |
-| `D-LIST AAAA-MM - Comprador - <nome>.html` | o texto do e-mail desse comprador |
-| `D-LIST AAAA-MM - Diretoria.xlsx` e `.html` | o consolidado da diretoria e o texto do e-mail |
-| `manifest.csv` | uma linha por relatório: destinatário, e-mail, assunto, anexo, corpo, itens e estoque |
+| `D-LIST AAAA-MM - Diretoria.xlsx` | o consolidado da diretoria |
+
+O material do envio fica sempre em `data/output/envio/` (ou `D_LIST_ENVIO_DIR`), fora da pasta
+compartilhada:
+
+| Arquivo | O que é |
+|---|---|
+| `AAAA-MM/D-LIST AAAA-MM - Comprador - <nome>.html` e `... - Diretoria.html` | o texto de cada e-mail |
+| `AAAA-MM/manifest.csv` | uma linha por relatório: destinatário, e-mail, assunto, anexo, corpo, itens e estoque |
+| `pendencias.csv` | quem ainda não respondeu a aprovação (`main.py --pendencias`) |
 
 **O Excel do comprador** tem 5 abas: **Resumo** (cartões com itens sugeridos, estoque parado, venda e
 % da carteira; gráficos por departamento e por performance no mercado; os maiores estoques parados),
@@ -104,11 +114,15 @@ Para explicar a lógica a quem não é técnico, veja [docs/logica_de_negocio.md
 ## Aprovação e acompanhamento do estoque
 
 **1. Aprovação (todo mês).** Junto com os relatórios, o sistema cria na pasta compartilhada
-(`D_LIST_APROVACAO_DIR`, padrão `data/output/aprovacao/`) a planilha `D-LIST AAAA-MM - Aprovação.xlsx`,
-com os itens sugeridos. O **comprador** e o **gerente** marcam *Aprovar* ou *Rejeitar* nas colunas
+(`Aprovacao/AAAA-MM/`, dentro de `D_LIST_PASTA_COMPARTILHADA`; sem ela, `data/output/aprovacao/`) uma
+planilha **por comprador**, `D-LIST AAAA-MM - Aprovação - <nome>.xlsx`, com os itens sugeridos a ele.
+O **comprador** e o **gerente** marcam *Aprovar* ou *Rejeitar* nas colunas
 amarelas (lista suspensa). A coluna **Situação** calcula sozinha: **só é aprovado quando os dois
 aprovam**; um *Rejeitar* basta para rejeitar; sem resposta, fica *Pendente*. O sistema **nunca
-sobrescreve** a planilha do mês: rodar de novo mantém as respostas.
+sobrescreve** uma planilha que já existe: rodar de novo mantém as respostas. Para saber quem ainda
+não respondeu (e o n8n mandar o lembrete), rode `python main.py --pendencias`: gera o
+`envio/pendencias.csv`. Para colocar tudo para rodar na empresa (n8n, pasta compartilhada), veja
+o [deploy/README.md](deploy/README.md).
 
 **2. Acompanhamento do estoque (todo dia).** Para cada item aprovado, mostra em cada loja da bandeira
 se ele está **ativo** (falta bloquear), **bloqueado com estoque** (precisa escoar) ou **bloqueado sem
@@ -120,7 +134,7 @@ custo por loja), que se atualiza todo dia.
 .venv\Scripts\python main.py --acompanhamento
 ```
 
-Saída em `data/output/acompanhamento/` (ou `D_LIST_ACOMPANHAMENTO_DIR`), com nomes fixos (o de hoje
+Saída em `data/output/acompanhamento de estoque/` (ou `D_LIST_ACOMPANHAMENTO_DIR`), com nomes fixos (o de hoje
 substitui o de ontem, então cada pessoa abre sempre o mesmo arquivo):
 
 | Arquivo | Para quem | O que tem |
@@ -138,8 +152,9 @@ pendentes. A foto diária do estoque fica em `data/output/historico_estoque.parq
 | `data/output/` | arquivos de trabalho: o que a tela lê e a `lista_para_decidir.xlsx` |
 | `data/output/relatorios/` | os relatórios mensais (ou `D_LIST_RELATORIOS_DIR`) |
 
-Para mudar a pasta dos relatórios, copie `.env.example` para `.env` (o `.env` não vai para o git) e
-defina `D_LIST_RELATORIOS_DIR`.
+Para entregar tudo na pasta compartilhada, copie `.env.example` para `.env` (o `.env` não vai para o
+git) e defina `D_LIST_PASTA_COMPARTILHADA`: dela saem `Relatorios/`, `Aprovacao/` e `Acompanhamento de Estoque/`.
+
 ---
 
 ## 2. A regra de negócio
@@ -148,7 +163,7 @@ defina `D_LIST_RELATORIOS_DIR`.
 - Itens com código de barras real (8 dígitos ou mais) e não pesáveis. Exceções: Mercearia Doce e
   Bazar entram mesmo assim (menos "vale gás"), e o código de barras 4918455.
 - Só itens **ativos em pelo menos uma loja da bandeira** (tirar da D-LIST é bloquear).
-- **Açougue e FLV ficam de fora.**
+- **Açougue, FLV e Almoxarifado ficam de fora.**
 - Janela: **ano móvel, últimos 12 meses fechados.** O mês em andamento nunca entra.
 
 **O item já pode ser analisado?**
@@ -193,7 +208,7 @@ comparar). **Não é sugestão de D-LIST.**
 
 | Arquivo | Origem |
 |---|---|
-| `data/input/vendas.parquet` (ou `2025.xlsx`, `2026.xlsx`...) | gestor, quinzenal. Traz `Venda R$` e `Venda R$ Oferta` (o % de oferta é recalculado pelo sistema) |
+| `data/input/vendas.parquet` (ou `2025.xlsx`, `2026.xlsx`...) | gestor, mensal (mês anterior fechado). Traz `Venda R$` e `Venda R$ Oferta` (o % de oferta é recalculado pelo sistema) |
 | `data/input/fato_produto_unidade_estoque.parquet` | gestor, diário |
 | `data/input/export.xlsx` | mercado (Nielsen); traz o preço médio (PMV) do mercado |
 | `data/output/*.parquet` | **gerado**: o que a tela lê (classificação, vendas mensais e mercado) |
@@ -209,11 +224,16 @@ veja [deploy/README.md](deploy/README.md).
 
 ```
 main.py            ponto de entrada (busca os arquivos do gestor, roda a análise e abre a tela)
+api.py             a API (FastAPI) que o n8n chama no servidor; roda o main.py
 streamlit_app.py   a tela
+Dockerfile, docker-compose.yml   o container da API (veja deploy/README.md)
+deploy/n8n/       os três fluxos do n8n (mensal, lembrete semanal, acompanhamento diário)
 app/
   analise.py       a análise completa
   relatorio.py     relatórios mensais: números, texto do e-mail e manifest
   relatorio_excel.py   o desenho dos Excel (cartões, gráficos, tabelas)
+  email_layout.py  o visual padrão dos e-mails (cores, moldura); assinatura.py = a assinatura
+  envio.py         o que o n8n recebe pela API: e-mails do mês e lembretes
   aprovacao.py     a planilha de aprovação (comprador e gerente) e a leitura das respostas
   acompanhamento.py        estoque por loja dos itens aprovados
   acompanhamento_excel.py  os Excel do acompanhamento (comprador, gerente, diretoria)
@@ -234,8 +254,9 @@ tests/             testes automáticos
 ```
 
 ```powershell
+pip install -r requirements-dev.txt   # uma vez, para desenvolver
 .venv\Scripts\python -m pytest -q
-.venv\Scripts\python -m pylint app tests main.py streamlit_app.py
+.venv\Scripts\python -m pylint app tests main.py api.py streamlit_app.py
 ```
 
 Os números da regra ficam em constantes no topo de cada arquivo: `maturity.py` (90 dias, reentrada

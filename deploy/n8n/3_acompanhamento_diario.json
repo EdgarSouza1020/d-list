@@ -1,0 +1,165 @@
+{
+  "name": "D-LIST - 3 Acompanhamento diário",
+  "nodes": [
+    {
+      "id": "ce532209-d81b-5c03-95e1-7eb7382c4588",
+      "name": "Todo dia, 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "aaf7b99a-a847-531c-9c1c-08b085ccae09",
+      "name": "Teste manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a05c3137-be91-513a-9771-f64345fe3a77",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4eb90d6d-8852-52eb-8158-1e68ec248d8b",
+              "name": "modo_teste",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "b7f333f8-2b33-5c0f-aff4-41d11dda7c1c",
+              "name": "email_teste",
+              "value": "SEU_EMAIL@redetop.com.br",
+              "type": "string"
+            },
+            {
+              "id": "baf28512-da14-5a78-aca1-13929b1a77b3",
+              "name": "email_admin",
+              "value": "SEU_EMAIL@redetop.com.br",
+              "type": "string"
+            },
+            {
+              "id": "5513b352-dfe9-5541-91a3-a38db7b6dcb6",
+              "name": "api",
+              "value": "http://d-list:8000",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b4a3604d-9edd-5007-9508-5e4f0b440e8b",
+      "name": "Atualizar o acompanhamento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api }}/acompanhamento",
+        "options": {
+          "timeout": 900000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1ccdc5b2-e15a-5ec8-9804-b9232fe0d29d",
+      "name": "Avisar erro",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "D-LIST Comercial <SEU_EMAIL@redetop.com.br>",
+        "toEmail": "={{ $('Configuração').item.json.email_admin }}",
+        "subject": "D-LIST: ERRO no acompanhamento diário",
+        "emailFormat": "text",
+        "options": {},
+        "text": "={{ JSON.stringify($json).slice(0, 3000) }}"
+      }
+    }
+  ],
+  "connections": {
+    "Todo dia, 8h": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teste manual": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Atualizar o acompanhamento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar o acompanhamento": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Avisar erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

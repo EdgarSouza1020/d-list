@@ -9,8 +9,9 @@ from app.sales import (
 )
 
 
-def test_acougue_e_flv_saem_da_analise():
-    vendas = pd.DataFrame({"departamento": ["Acougue", "Flv", "FLV", "Bazar", "Bebidas"]})
+def test_acougue_flv_e_almoxarifado_saem_da_analise():
+    vendas = pd.DataFrame({"departamento": [
+        "Acougue", "Flv", "FLV", "Almoxarifado", "ALMOXARIFADO", "Bazar", "Bebidas"]})
 
     restantes = remove_excluded_departments(vendas)
 
