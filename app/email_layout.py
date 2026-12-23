@@ -65,8 +65,8 @@ def moldura(titulo: str, subtitulo: str, corpo: str, rodape: str = "") -> str:
     """A página do e-mail: faixa azul com o título, o `corpo`, o `rodape` e a assinatura."""
     sub = (f'<div style="font-size:12.5px;color:#c3cfeb;margin-top:6px">{subtitulo}</div>'
            if subtitulo else "")
-    nota = (f'<div style="margin-top:22px;padding-top:12px;border-top:1px solid {LINE};'
-            f'font-size:11px;color:{MUTED};line-height:1.5">{rodape}</div>' if rodape else "")
+    nota = (f'<div style="font-size:11px;color:{MUTED};line-height:1.5;margin-top:2px">'
+            f"{rodape}</div>" if rodape else "")
     return f"""<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><title>{escape(titulo)}</title></head>
 <body style="margin:0;background:{SOFT};font-family:'Segoe UI',Arial,sans-serif">
@@ -82,6 +82,7 @@ GRUPO GTOP / D-LIST</div>
 {escape(titulo)}</div>{sub}</td></tr>
 <tr><td style="padding:6px 24px 24px;background:{SOFT}">
 {corpo}
-{nota}
+<div style="margin-top:22px;padding-top:12px;border-top:1px solid {LINE}">
 {bloco_assinatura()}
+{nota}</div>
 </td></tr></table></td></tr></table></body></html>"""
