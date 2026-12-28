@@ -26,6 +26,7 @@ Opções, para quando você quer só uma parte (ou para o agendador do servidor)
 | `python main.py --sem-calculo --relatorios` | não | sim | não |
 | `python main.py --acompanhamento` | não | não | não (só atualiza o acompanhamento do estoque) |
 | `python main.py --pendencias` | não | não | não (só lista quem não respondeu a aprovação) |
+| `python main.py --mercado` | não | não | não (baixa o relatório de mercado do NielsenIQ e troca o `export.xlsx`; precisa de `NIELSEN_USUARIO` e `NIELSEN_SENHA` no `.env`) |
 
 Em um terminal comum, use o Python do projeto: `.venv\Scripts\python main.py`. No terminal do VS Code
 basta `python main.py` (o ambiente é ativado sozinho).

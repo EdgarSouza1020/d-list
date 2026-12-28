@@ -147,6 +147,17 @@ def avisos_de_estoque(lojas: pd.DataFrame, emails: dict[str, str]) -> list[dict]
     return avisos
 
 
+def gravar_json(nome: str, dados) -> None:
+    """Guarda um resultado em `envio/` para a API entregar ao n8n."""
+    config.ENVIO_DIR.mkdir(parents=True, exist_ok=True)
+    (config.ENVIO_DIR / nome).write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+
+
+def ler_json(nome: str, padrao=None):
+    caminho = config.ENVIO_DIR / nome
+    return json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else padrao
+
+
 def gravar_avisos(avisos: list[dict]) -> None:
     """Guarda os avisos do dia para a API entregar ao n8n (lista vazia = nada a avisar)."""
     config.ENVIO_DIR.mkdir(parents=True, exist_ok=True)

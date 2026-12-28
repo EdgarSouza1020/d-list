@@ -10,8 +10,12 @@ services:
       - "/DKR/volumes/scripts/comercial/MOUNT-COMERCIAL/Analise D-LIST:/compartilhada"
       # \\bi\analytics\d-list, do servidor do B.I (somente leitura)
       - /DKR/volumes/scripts/comercial/MOUNT-BI:/bi:ro
+    shm_size: "1gb"   # o Chrome (raspagem do Nielsen) precisa de memória compartilhada
     environment:
       - TZ=America/Sao_Paulo
+      # Login do NielsenIQ: vem do arquivo .env desta pasta (fora do git), nunca do código
+      - NIELSEN_USUARIO=${NIELSEN_USUARIO:-}
+      - NIELSEN_SENHA=${NIELSEN_SENHA:-}
       - D_LIST_DATA_DIR=/dados
       - D_LIST_PASTA_COMPARTILHADA=/compartilhada
       # POR ENQUANTO vendas (Excel por ano) e estoque (parquet) ficam em data/input, copiados à

@@ -1,0 +1,189 @@
+{
+  "name": "D-LIST - 4 Mercado (dia 7)",
+  "nodes": [
+    {
+      "id": "7892c8e8-6933-528a-9906-146c05fade82",
+      "name": "Todo dia 7, 6h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 7 * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "aaf7b99a-a847-531c-9c1c-08b085ccae09",
+      "name": "Teste manual",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a05c3137-be91-513a-9771-f64345fe3a77",
+      "name": "Configuração",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        100
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4eb90d6d-8852-52eb-8158-1e68ec248d8b",
+              "name": "modo_teste",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "b7f333f8-2b33-5c0f-aff4-41d11dda7c1c",
+              "name": "email_teste",
+              "value": "SEU_EMAIL@redetop.com.br",
+              "type": "string"
+            },
+            {
+              "id": "baf28512-da14-5a78-aca1-13929b1a77b3",
+              "name": "email_admin",
+              "value": "SEU_EMAIL@redetop.com.br",
+              "type": "string"
+            },
+            {
+              "id": "5513b352-dfe9-5541-91a3-a38db7b6dcb6",
+              "name": "api",
+              "value": "http://d-list:8000",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f08e2e63-2b09-5e9e-893c-06e8071dfa00",
+      "name": "Baixar o mercado do Nielsen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.api }}/mercado",
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "1ccdc5b2-e15a-5ec8-9804-b9232fe0d29d",
+      "name": "Avisar erro",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "fromEmail": "D-LIST Comercial <SEU_EMAIL@redetop.com.br>",
+        "toEmail": "={{ $('Configuração').item.json.email_admin }}",
+        "subject": "D-LIST: ERRO ao baixar o mercado do Nielsen",
+        "emailFormat": "text",
+        "options": {},
+        "text": "={{ JSON.stringify($json).slice(0, 3000) }}"
+      }
+    },
+    {
+      "id": "d16d2063-3ffc-52fb-9312-f60d72a8e19b",
+      "name": "Avisar que o mercado foi atualizado",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "D-LIST Comercial <SEU_EMAIL@redetop.com.br>",
+        "toEmail": "={{ $('Configuração').item.json.email_admin }}",
+        "subject": "D-LIST: mercado do Nielsen atualizado",
+        "emailFormat": "text",
+        "options": {},
+        "text": "={{ $json.resumo.texto }}"
+      }
+    }
+  ],
+  "connections": {
+    "Todo dia 7, 6h": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Teste manual": {
+      "main": [
+        [
+          {
+            "node": "Configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuração": {
+      "main": [
+        [
+          {
+            "node": "Baixar o mercado do Nielsen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baixar o mercado do Nielsen": {
+      "main": [
+        [
+          {
+            "node": "Avisar que o mercado foi atualizado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

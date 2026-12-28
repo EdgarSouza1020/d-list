@@ -24,6 +24,7 @@ montar nenhuma pasta**: os Excel vêm pela própria API. Três fluxos (arquivos 
 
 | Quando | Chamada da API | O que faz |
 |---|---|---|
+| **Dia 7, 6h** | `POST /mercado` | baixa o relatório de mercado do NielsenIQ e troca o `export.xlsx` (se o download vier errado, o antigo continua valendo) |
 | **Dia 10, 7h** | `POST /mensal` | analisa, gera os Excel, cria as planilhas de aprovação e devolve um e-mail por comprador |
 | **Toda segunda, 8h** | `POST /pendencias` | devolve quem ainda não respondeu (comprador ou gerente), com o lembrete pronto |
 | **Todo dia, 8h** | `POST /acompanhamento` | traz o estoque do dia, atualiza o acompanhamento dos itens aprovados e devolve um **aviso por comprador que tem loja ativa e sem estoque** (sem ninguém nessa situação, não envia nada) |
@@ -40,9 +41,17 @@ fluxo manda esse texto para o administrador.
   ter prioridade.)
   Se os dados estiverem atrasados, o script **para** com a mensagem "as vendas vão só até MM/AAAA" e
   não gera nada com dados velhos (você recebe o erro por e-mail).
-- **Mercado (Nielsen):** a raspagem do mês é salva como `export.xlsx` em
-  `/DKR/volumes/scripts/comercial/d-list/data/input/` **antes do dia 10**. Com mais de 40 dias, o
-  script avisa no log.
+- **Mercado (Nielsen):** é baixado **sozinho no dia 7** pelo fluxo 4 (`POST /mercado`), que entra
+  no NielsenIQ com o Chrome do container e salva `data/input/export.xlsx`. O login fica no `.env`
+  **do servidor** (`/DKR/volumes/scripts/comercial/d-list/.env`, fora do git):
+  ```
+  NIELSEN_USUARIO=...
+  NIELSEN_SENHA=...
+  ```
+  O arquivo baixado é conferido antes de trocar o `export.xlsx`; uma cópia de cada download fica em
+  `data/output/mercado_historico/`. Se a raspagem falhar, o fluxo avisa você e o `export.xlsx` do mês
+  anterior continua valendo (o script avisa se ele tiver mais de 40 dias). Se o site mudar e a
+  raspagem parar de achar os botões, ela guarda uma foto da tela em `data/output/nielsen_debug/`.
 - **Estoque:** por enquanto é o `fato_produto_unidade_estoque.parquet` que estiver em `data/input/`.
   **Atenção:** o acompanhamento diário usa esse arquivo; se ninguém o atualizar, o acompanhamento
   repete o estoque do último arquivo. Quando o coordenador gerar o parquet diário em `MOUNT-BI`,
@@ -106,6 +115,7 @@ O que cada fluxo faz:
   erro, avisa o administrador.
 - **2 Lembrete semanal:** chama `/pendencias` e envia um lembrete a cada comprador ou gerente que ainda
   não respondeu. Com tudo respondido, não envia nada.
+- **4 Mercado (dia 7):** chama `/mercado` e avisa o administrador (sucesso ou erro).
 - **3 Acompanhamento diário:** chama `/acompanhamento`, que atualiza os Excel da pasta
   `Acompanhamento de Estoque`. Para cada comprador com **loja ativa e sem estoque** de item aprovado,
   envia um e-mail "bloquear hoje" com as lojas, o resumo e os principais pontos. Sem ninguém nessa

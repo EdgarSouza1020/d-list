@@ -11,6 +11,8 @@
                                      aprovados (agendador diário)
     python main.py --pendencias      lista quem ainda não respondeu a planilha de aprovação
                                      (agendador semanal)
+    python main.py --mercado         baixa o relatório de mercado do NielsenIQ e troca o
+                                     data/input/export.xlsx (agendador mensal, dia 7)
 
 Os relatórios do mês também criam a planilha de aprovação de cada comprador (comprador e gerente
 marcam Aprovar ou Rejeitar). Sem opção, o main.py também atualiza o acompanhamento.
@@ -91,6 +93,21 @@ def _pendencias() -> None:
     print(f"{len(tabela)} pessoas com decisão pendente. Lista em: {destino}")
 
 
+def _atualizar_mercado() -> int:
+    """Baixa o relatório de mercado do NielsenIQ e troca o export.xlsx (se o novo for válido)."""
+    # só aqui: o Selenium é necessário apenas para baixar o mercado
+    from app import nielsen  # pylint: disable=import-outside-toplevel
+
+    try:
+        resumo = nielsen.baixar_mercado()
+    except nielsen.NielsenError as erro:
+        logging.error("Mercado não atualizado: %s", erro)
+        return 1
+    envio.gravar_json("mercado.json", resumo)
+    print(f"Mercado atualizado: {resumo['linhas']} linhas, período {resumo['periodo']}.")
+    return 0
+
+
 def _buscar_arquivos(fontes: tuple = ("venda", "estoque")) -> bool:
     try:
         for fonte in fontes:
@@ -102,22 +119,11 @@ def _buscar_arquivos(fontes: tuple = ("venda", "estoque")) -> bool:
     return True
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="D-LIST: análise de sortimento.")
-    grupo = parser.add_mutually_exclusive_group()
-    grupo.add_argument("--sem-calculo", action="store_true",
-                       help="não calcula: usa o último cálculo")
-    grupo.add_argument("--so-calcular", action="store_true",
-                       help="só calcula, sem relatórios e sem a tela")
-    grupo.add_argument("--pendencias", action="store_true",
-                       help="lista quem ainda não respondeu a planilha de aprovação")
-    grupo.add_argument("--acompanhamento", action="store_true",
-                       help="só atualiza o acompanhamento diário do estoque dos itens aprovados")
-    parser.add_argument("--relatorios", action="store_true",
-                        help="gera os relatórios (um por comprador e o da diretoria), sem a tela")
-    args = parser.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-
+def _comando_avulso(args, parser) -> int | None:
+    """Os comandos que fazem uma coisa só (mercado, pendências, acompanhamento). Devolve o código
+    de saída, ou None se não foi nenhum deles."""
+    if args.mercado:
+        return _atualizar_mercado()
     if args.pendencias:
         _pendencias()
         return 0
@@ -128,6 +134,30 @@ def main() -> int:
             return 1
         _acompanhar()
         return 0
+    return None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="D-LIST: análise de sortimento.")
+    grupo = parser.add_mutually_exclusive_group()
+    grupo.add_argument("--sem-calculo", action="store_true",
+                       help="não calcula: usa o último cálculo")
+    grupo.add_argument("--so-calcular", action="store_true",
+                       help="só calcula, sem relatórios e sem a tela")
+    grupo.add_argument("--pendencias", action="store_true",
+                       help="lista quem ainda não respondeu a planilha de aprovação")
+    grupo.add_argument("--mercado", action="store_true",
+                       help="baixa o relatório de mercado do NielsenIQ (export.xlsx)")
+    grupo.add_argument("--acompanhamento", action="store_true",
+                       help="só atualiza o acompanhamento diário do estoque dos itens aprovados")
+    parser.add_argument("--relatorios", action="store_true",
+                        help="gera os relatórios (um por comprador e o da diretoria), sem a tela")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    codigo = _comando_avulso(args, parser)
+    if codigo is not None:
+        return codigo
 
     calcular, gerar_relatorios, abrir_tela = plano(
         args.sem_calculo, args.so_calcular, args.relatorios

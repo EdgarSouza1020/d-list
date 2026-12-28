@@ -5,6 +5,7 @@
     GET  /anexo             baixa um Excel gerado (para anexar ao e-mail)
     POST /pendencias        quem ainda não respondeu a aprovação; devolve os lembretes
     POST /acompanhamento    atualiza o acompanhamento diário do estoque dos itens aprovados
+    POST /mercado           baixa o relatório de mercado do NielsenIQ (export.xlsx)
 
 Só uma execução por vez: se chegar outra, responde 409. Se o main.py falhar, responde 500 com o
 fim do log, e o n8n avisa o administrador.
@@ -62,6 +63,17 @@ def mensal():
     envios = envio.envios_do_mes(mes)
     return {"status": "ok", "mes": mes, "resumo": envio.resumo_do_mes(mes, envios),
             "envios": envios, "log": log}
+
+
+@app.post("/mercado")
+def mercado():
+    """Baixa o relatório de mercado do NielsenIQ e troca o export.xlsx (se o novo for válido).
+    Demora alguns minutos. Se o download vier errado, o export.xlsx antigo continua valendo."""
+    log = _rodar("--mercado")
+    resumo = envio.ler_json("mercado.json", {})
+    return {"status": "ok", "resumo": {**resumo, "texto": (
+        f"Mercado atualizado: {resumo.get('linhas', 0)} linhas, período "
+        f"{resumo.get('periodo', '?')}.")}, "log": log}
 
 
 @app.get("/anexo")

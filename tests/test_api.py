@@ -92,3 +92,13 @@ def test_acompanhamento_devolve_os_avisos_do_dia(monkeypatch):
     assert resposta["total"] == 1 and resposta["envios"][0]["destinatario"] == "Ana"
     envio.gravar_avisos([])
     assert cliente.post("/acompanhamento").json()["envios"] == []
+
+
+def test_mercado_devolve_o_resumo_do_download(monkeypatch):
+    monkeypatch.setattr(api, "_rodar", lambda *argumentos: "ok")
+    envio.gravar_json("mercado.json", {"linhas": 1234, "periodo": "Latest 52 Wks"})
+
+    resposta = cliente.post("/mercado").json()
+
+    assert resposta["status"] == "ok" and resposta["resumo"]["linhas"] == 1234
+    assert "1234 linhas" in resposta["resumo"]["texto"]

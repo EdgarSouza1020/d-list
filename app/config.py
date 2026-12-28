@@ -40,6 +40,11 @@ LOJAS_GRUPO = tuple(sorted(BANDEIRA_DA_LOJA))
 # Entradas
 ESTOQUE_PATH = INPUT_DIR / "fato_produto_unidade_estoque.parquet"
 MERCADO_PATH = INPUT_DIR / "export.xlsx"  # exportação do Nielsen
+# O relatório de mercado é baixado do NielsenIQ uma vez por mês (main.py --mercado, dia 7). O
+# usuário e a senha ficam nas variáveis NIELSEN_USUARIO e NIELSEN_SENHA, nunca no código.
+NIELSEN_URL = os.environ.get(
+    "D_LIST_NIELSEN_URL", "https://calatam.connect.nielseniq.com/discover/report/flow/"
+    "CALATAM-1227183014560301149/CALATAM-1227183014560301149")
 
 # O que é entregue às pessoas fica na pasta compartilhada da área comercial. Defina
 # D_LIST_PASTA_COMPARTILHADA e as três subpastas saem sozinhas:
@@ -70,6 +75,9 @@ HISTORICO_ESTOQUE_PATH = OUTPUT_DIR / "historico_estoque.parquet"
 CONTATOS_PATH = DATA_DIR / "contatos.csv"
 
 # Arquivos de trabalho (data/output): o que a tela lê e a lista em Excel para leitura
+MERCADO_HISTORICO_DIR = OUTPUT_DIR / "mercado_historico"  # uma cópia de cada download do Nielsen
+NIELSEN_DOWNLOAD_DIR = OUTPUT_DIR / "nielsen_download"  # onde o Chrome baixa (apagado no fim)
+NIELSEN_DEBUG_DIR = OUTPUT_DIR / "nielsen_debug"  # foto e HTML da tela quando a raspagem falha
 LISTA_PATH = OUTPUT_DIR / "lista_para_decidir.xlsx"
 RESULT_PATH = OUTPUT_DIR / "classificacao.parquet"
 FUNIL_PREVIO_PATH = OUTPUT_DIR / "funil_previo.parquet"  # de onde vêm os itens analisados
