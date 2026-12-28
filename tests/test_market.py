@@ -196,3 +196,21 @@ def test_periodo_do_mercado_e_valor_da_categoria_seguem_ate_o_resultado():
 
     assert set(r["periodo"]) == {"ult 52 sem - até s45 08/11/26"}
     assert set(r["valor_categoria"]) == {400.0}
+
+
+def test_normalize_traz_o_percentual_de_venda_em_promocao_como_fracao():
+    bruto = pd.DataFrame({
+        "Markets": ["L4L AS Int SC"], "Periods": ["YTD"], "CATEGORIAS SCANTRACK": ["A"],
+        "ITEM": ["x"], "BARCODE": ["7891000100103"], "Vendas Valor": [10.0],
+        "Vendas Valor Ano Ant": [None], "Vendas Unidades": [1.0], "Vendas Unidades Ano Ant": [None],
+        "Importancia Vendas Valor Qualquer Promo": [34.5],
+    })
+
+    assert normalize_market(bruto).loc[0, "pct_oferta"] == pytest.approx(0.345)
+
+
+def test_dedupe_pondera_o_percentual_de_promocao_pelo_valor():
+    df = _mercado(("Rede Top", "A", "1", 300.0), ("Rede Top", "A", "1", 100.0))
+    df["pct_oferta"] = [0.10, 0.50]  # 30 + 50 de 400 = 20%
+
+    assert dedupe_market(df).loc[0, "pct_oferta"] == pytest.approx(0.20)

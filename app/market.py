@@ -21,6 +21,7 @@ RENAME = {
     "vendas_unidades": "unidades",
     "vendas_unidades_ano_ant": "unidades_ano_ant",
     "preco_medio_unidades": "preco_medio",
+    "importancia_vendas_valor_qualquer_promo": "pct_oferta",
 }
 
 CHAVE = ["bandeira", "categoria"]
@@ -37,6 +38,9 @@ def normalize_market(df: pd.DataFrame) -> pd.DataFrame:
     df["bandeira"] = df["bandeira"].map(CANAIS)
     df["cod_barras"] = barcode_key(df["cod_barras"])
     df[["valor", "unidades"]] = df[["valor", "unidades"]].fillna(0)
+    # % da venda em valor que foi em promoção (o Nielsen manda de 0 a 100); exportações antigas
+    # não têm a coluna
+    df["pct_oferta"] = (df["pct_oferta"] / 100) if "pct_oferta" in df.columns else float("nan")
     if "periodo" not in df.columns:
         df["periodo"] = pd.NA
     return df
@@ -54,6 +58,9 @@ def dedupe_market(df: pd.DataFrame) -> pd.DataFrame:
     if "periodo" not in df.columns:
         df = df.assign(periodo=pd.NA)
     df = df.sort_values("valor", ascending=False)
+    if "pct_oferta" not in df.columns:
+        df = df.assign(pct_oferta=float("nan"))
+    df = df.assign(valor_oferta=df["pct_oferta"] * df["valor"])
     agrupado = df.groupby(["bandeira", "cod_barras"], as_index=False).agg(
         categoria=("categoria", "first"),
         item=("item", "first"),
@@ -62,7 +69,11 @@ def dedupe_market(df: pd.DataFrame) -> pd.DataFrame:
         unidades=("unidades", "sum"),
         valor_ano_ant=("valor_ano_ant", _sum_or_nan),
         unidades_ano_ant=("unidades_ano_ant", _sum_or_nan),
+        valor_oferta=("valor_oferta", _sum_or_nan),
     )
+    # % em oferta: média das linhas do mesmo código, ponderada pelo valor vendido
+    agrupado["pct_oferta"] = agrupado.pop("valor_oferta") / agrupado["valor"].where(
+        agrupado["valor"] > 0)
     # Preço médio recalculado depois de somar as linhas do mesmo código
     unidades = agrupado["unidades"].where(agrupado["unidades"] > 0)
     agrupado["preco_medio"] = agrupado["valor"] / unidades

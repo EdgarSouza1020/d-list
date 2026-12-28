@@ -28,7 +28,8 @@ COLUNAS_ITENS = {
     "Unid. mediana/mês do subgrupo": ("dec1", 13), "Margem % (ano móvel)": ("pct", 12),
     "Margem % do subgrupo": ("pct", 12), "PMV nosso (R$)": ("brl2", 11),
     "PMV mercado (R$)": ("brl2", 11), "Índice de preço": ("dec1", 10),
-    "% Venda em oferta": ("pct", 10), "Mercado": ("txt", 40),
+    "% Venda em oferta (nosso)": ("pct", 11), "% Venda em oferta (mercado)": ("pct", 11),
+    "Mercado": ("txt", 40),
     "Faturamento do item no mercado – 52 semanas (R$)": ("brl", 18), "Lojas ativas": ("int", 8),
     "Estoque (un.)": ("int", 10), "Estoque (R$ a custo)": ("brl", 14),
 }
@@ -57,8 +58,10 @@ COMO_LER = [
     ("PMV e índice de preço", "PMV = preço médio de venda (venda ÷ unidades). Nosso: no ano móvel. "
      "Mercado: Nielsen, últimas 52 semanas. Índice de preço = PMV nosso ÷ PMV do mercado × 100 "
      "(100 = igual; acima de 100, mais caro que o mercado)."),
-    ("% Venda em oferta", "Quanto da venda do item no ano móvel foi em oferta (venda em oferta ÷ "
-     "venda total, somando os meses)."),
+    ("% Venda em oferta", "Nosso: quanto da venda do item no ano móvel foi em oferta (venda em "
+     "oferta ÷ venda total, somando os meses). Mercado: o mesmo no Nielsen (venda em valor com "
+     "qualquer promoção, últimas 52 semanas). Muito acima ou abaixo do mercado indica que o item "
+     "depende de oferta mais (ou menos) que o mercado."),
     ("Estoque", "Estoque de hoje, somando as lojas da bandeira, a custo."),
 ]
 
