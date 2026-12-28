@@ -2,7 +2,7 @@
 
 O script lê as vendas, o estoque e o mercado, aplica a regra de negócio e entrega o resultado de
 duas formas: **uma tela (Streamlit)** com os itens sugeridos.
-Atende as 29 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (atacado).
+Atende as 30 lojas das duas bandeiras: **Rede Top** (varejo) e **Preceiro** (atacado).
 
 ### Como rodar
 
