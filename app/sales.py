@@ -24,6 +24,10 @@ DEPARTAMENTOS_MANTIDOS = ("mercearia doce", "bazar")
 PRODUTO_IGNORADO = "vale gas"
 # Departamentos fora do escopo da D-LIST (decisão do negócio): saem logo no início.
 DEPARTAMENTOS_EXCLUIDOS = ("acougue", "flv", "almoxarifado")
+# Compradores fora do escopo (decisão do negócio): os itens deles não entram na análise nem recebem
+# relatório ou planilha de aprovação. Nomes como na base, sem acento e em minúsculas.
+COMPRADORES_EXCLUIDOS = ("flavio h. m. oliveira - inf sabor", "gabriel arthur - pad. ind.",
+                         "sonemar lotti")
 BARRAS_MANTIDAS = frozenset({"4918455"})
 
 # Nome padronizado (ja sem acento e sem simbolos) -> nome final usado no projeto
@@ -102,6 +106,16 @@ def remove_excluded_departments(sales: pd.DataFrame) -> pd.DataFrame:
     """Tira os departamentos fora do escopo (Açougue, FLV, Almoxarifado), antes das outras."""
     fora = _sem_acento(sales["departamento"]).isin(DEPARTAMENTOS_EXCLUIDOS)
     return sales[~fora].reset_index(drop=True)
+
+
+def is_excluded_buyer(compradores: pd.Series) -> pd.Series:
+    """True para quem está na lista de compradores fora do escopo (sem diferenciar acento)."""
+    return _sem_acento(compradores).isin(COMPRADORES_EXCLUIDOS)
+
+
+def remove_excluded_buyers(sales: pd.DataFrame) -> pd.DataFrame:
+    """Tira os itens dos compradores fora do escopo, antes de qualquer outra regra."""
+    return sales[~is_excluded_buyer(sales["comprador"])].reset_index(drop=True)
 
 
 def forced_keep(sales: pd.DataFrame) -> pd.Series:

@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from app import acompanhamento_excel, analise, aprovacao, config, relatorio, stock
+from app import acompanhamento_excel, analise, aprovacao, config, envio, relatorio, stock
 from app.fetch import FetchError, fetch_source
 
 RAIZ = Path(__file__).resolve().parent
@@ -48,11 +48,27 @@ def plano(sem_calculo: bool, so_calcular: bool, relatorios: bool) -> tuple[bool,
 def _acompanhar() -> None:
     """Acompanhamento do estoque dos itens aprovados (comprador e gerente aprovaram)."""
     decisoes = aprovacao.ler_decisoes()
-    pasta = acompanhamento_excel.gerar_todos(decisoes, stock.read_stock())
+    estoque = stock.read_stock()
+    lojas = acompanhamento_excel.calcular_lojas(decisoes, estoque)
+    pasta = acompanhamento_excel.gerar_todos(decisoes, estoque, lojas=lojas)
     if pasta is None:
+        envio.gravar_avisos([])
         print("Nenhum item aprovado ainda: o acompanhamento será gerado quando houver.")
-    else:
-        print(f"Acompanhamento do estoque gerado em: {pasta}")
+        return
+    avisos = envio.avisos_de_estoque(lojas, relatorio.ler_contatos(config.CONTATOS_PATH))
+    envio.gravar_avisos(avisos)
+    print(f"Acompanhamento do estoque gerado em: {pasta}")
+    print(f"{len(avisos)} comprador(es) com loja ativa e sem estoque para bloquear hoje.")
+
+
+def _com_decisoes(resultado: pd.DataFrame) -> pd.DataFrame:
+    """Aplica o que já foi decidido: aprovados viram "em bloqueio" e rejeitados recentes saem."""
+    resultado = aprovacao.aplicar_historico(
+        resultado, aprovacao.ler_decisoes(), pd.Timestamp.today())
+    print(f"{int(resultado['em_bloqueio'].sum())} itens já aprovados (em bloqueio) e "
+          f"{int(resultado['rejeitado_recente'].sum())} rejeitados há menos de "
+          f"{aprovacao.MESES_SEM_REPETIR_REJEITADO} meses não entram como sugestão nova.")
+    return resultado
 
 
 def _criar_planilhas_de_aprovacao(resultado: pd.DataFrame) -> None:
@@ -121,7 +137,7 @@ def main() -> int:
             return 1
         analise.main()
     if gerar_relatorios:
-        resultado = pd.read_parquet(config.RESULT_PATH)
+        resultado = _com_decisoes(pd.read_parquet(config.RESULT_PATH))
         pasta = relatorio.gerar_todos(resultado)
         print(f"Relatórios gerados em: {pasta}")
         _criar_planilhas_de_aprovacao(resultado)

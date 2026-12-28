@@ -81,3 +81,15 @@ def test_read_stock_padroniza_colunas_converte_a_data_e_mantem_so_lojas_do_grupo
 
     assert list(r["idproduto"]) == ["1"]
     assert r.loc[0, "data"] == pd.Timestamp("2026-11-12")
+
+
+def test_stock_summary_conta_lojas_ativas_sem_estoque():
+    estoque = pd.DataFrame({
+        "idproduto": ["1", "1", "1"], "idunidade": ["007", "009", "010"],
+        "status": ["Ativo", "Ativo", "Bloqueado"], "estoque": [0.0, 5.0, 0.0],
+        "custo_estoque": 1.0,
+    })
+
+    r = stock_summary(estoque).iloc[0]
+
+    assert r["lojas_ativas"] == 2 and r["lojas_ativas_sem_estoque"] == 1

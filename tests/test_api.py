@@ -80,3 +80,15 @@ def test_lembrete_de_pendencia_traz_nome_e_quantidades():
     assert "Olá, Ana!" in html and "<b>3</b> de <b>10</b>" in html
     assert "sua planilha de aprovação" in html
     assert "as planilhas de aprovação" in envio.corpo_pendencia({**linha, "tipo": "gerente"})
+
+
+def test_acompanhamento_devolve_os_avisos_do_dia(monkeypatch):
+    monkeypatch.setattr(api, "_rodar", lambda *argumentos: "ok")
+    envio.gravar_avisos([{"destinatario": "Ana", "email": "ana@x.com", "assunto": "A",
+                          "lojas_bloquear": 2, "corpo_html": "<p>x</p>"}])
+
+    resposta = cliente.post("/acompanhamento").json()
+
+    assert resposta["total"] == 1 and resposta["envios"][0]["destinatario"] == "Ana"
+    envio.gravar_avisos([])
+    assert cliente.post("/acompanhamento").json()["envios"] == []

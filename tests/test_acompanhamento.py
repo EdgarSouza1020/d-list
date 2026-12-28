@@ -1,8 +1,9 @@
-﻿import pandas as pd
+import pandas as pd
 from openpyxl import load_workbook
 
 from app import acompanhamento as acomp
 from app.acompanhamento_excel import gerar_todos
+from app.envio import avisos_de_estoque
 
 DIA1, DIA2 = pd.Timestamp("2026-12-07"), pd.Timestamp("2026-12-08")
 
@@ -104,3 +105,66 @@ def test_sem_item_aprovado_nao_gera_nada(tmp_path):
 
     assert gerar_todos(sem_aprovados, _estoque(DIA1), tmp_path) is None
     assert not list(tmp_path.glob("*.xlsx"))
+
+
+def _lojas_do_dia(tmp_path, linhas, dia=DIA1, historico=None):
+    """linhas = [(produto, loja, status, estoque)] do item aprovado "1" (a "Ana")."""
+    estoque = pd.DataFrame({
+        "idproduto": [x[0] for x in linhas], "idunidade": [x[1] for x in linhas],
+        "status": [x[2] for x in linhas], "estoque": [x[3] for x in linhas],
+        "custo_estoque": 2.0, "data": dia,
+    })
+    lojas = acomp.por_loja(_aprovados(), estoque)
+    return acomp.com_variacao(lojas, acomp.atualizar_historico(lojas, historico or tmp_path / "h"))
+
+
+def test_loja_ativa_sem_estoque_e_obrigatoria_e_a_com_estoque_so_falta_bloquear(tmp_path):
+    lojas = _lojas_do_dia(tmp_path, [("1", "007", "Ativo", 0.0), ("1", "009", "Ativo", 8.0)])
+    por_loja = lojas.set_index("loja")["situacao"]
+
+    assert por_loja["007"] == acomp.BLOQUEAR_AGORA
+    assert por_loja["009"] == acomp.FALTA_BLOQUEAR
+    item = acomp.por_item(lojas).iloc[0]
+    assert item["bloquear_agora"] == 1 and item["lojas_bloquear"] == "007"
+
+
+def test_aviso_diario_so_sai_quando_ha_loja_ativa_sem_estoque(tmp_path):
+    com_acao = _lojas_do_dia(tmp_path, [("1", "007", "Ativo", 0.0), ("1", "009", "Ativo", 8.0)])
+    sem_acao = _lojas_do_dia(tmp_path, [("1", "007", "Ativo", 5.0), ("1", "009", "Bloqueado", 0.0)])
+
+    avisos = avisos_de_estoque(com_acao, {"ana": "ana@x.com"})
+
+    assert [a["destinatario"] for a in avisos] == ["Ana"] and avisos[0]["email"] == "ana@x.com"
+    assert avisos[0]["lojas_bloquear"] == 1 and "1 loja para bloquear" in avisos[0]["assunto"]
+    assert "007" in avisos[0]["corpo_html"] and "Produto 1" in avisos[0]["corpo_html"]
+    assert not avisos_de_estoque(sem_acao, {})  # nada a bloquear: sem e-mail
+
+
+def test_principais_pontos_falam_de_acao_andamento_e_estoque_parado(tmp_path):
+    historico = tmp_path / "h"
+    primeira = [("1", "007", "Ativo", 10.0), ("1", "009", "Bloqueado", 6.0),
+                ("1", "010", "Bloqueado", 0.0)]
+    _lojas_do_dia(tmp_path, primeira, DIA1, historico)
+    # 9 dias depois: a loja 007 zerou e segue ativa; a 009 continua com o mesmo estoque
+    dia9 = DIA1 + pd.Timedelta(days=9)
+    lojas = _lojas_do_dia(tmp_path, [("1", "007", "Ativo", 0.0), ("1", "009", "Bloqueado", 6.0),
+                                     ("1", "010", "Bloqueado", 0.0)], dia9, historico)
+
+    texto = " ".join(acomp.principais_pontos(lojas))
+
+    assert "Ação obrigatória: 1 loja(s)" in texto
+    assert "Andamento: 1 de 3" in texto
+    assert "Escoamento" in texto and "baixou" in texto
+    assert "Dificuldade para baixar" in texto and "Produto 1" in texto  # a loja 009 não baixou
+
+
+def test_excel_do_acompanhamento_traz_os_principais_pontos(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.config.HISTORICO_ESTOQUE_PATH", tmp_path / "h.parquet")
+    estoque = _estoque(DIA1).assign(estoque=[0.0, 5.0, 0.0, 0.0, 4.0, 99.0])  # a 007 do item 1: 0
+
+    pasta = gerar_todos(_decisoes(), estoque, tmp_path / "saida")
+
+    resumo = load_workbook(pasta / "Acompanhamento - Comprador - Ana.xlsx")["Resumo"]
+    textos = [c.value for linha in resumo.iter_rows() for c in linha if c.value]
+    assert "Principais pontos de hoje" in textos
+    assert any("Ação obrigatória" in str(t) for t in textos)

@@ -5,7 +5,7 @@ from app.maturity import EM_MATURACAO, MADURO, classify_maturity
 from app.data_io import list_input_files
 from app.sales import (
     excluded_products, filter_eligible, keep_closed_months, normalize_sales,
-    remove_excluded_departments,
+    remove_excluded_buyers, remove_excluded_departments,
 )
 
 
@@ -16,6 +16,16 @@ def test_acougue_flv_e_almoxarifado_saem_da_analise():
     restantes = remove_excluded_departments(vendas)
 
     assert list(restantes["departamento"]) == ["Bazar", "Bebidas"]
+
+
+def test_compradores_fora_do_escopo_saem_da_analise():
+    vendas = pd.DataFrame({"comprador": [
+        "Flávio H. M. Oliveira - Inf Sabor", "Gabriel Arthur - Pad. Ind.", "SONEMAR LOTTI",
+        "Gabriel Figurski", "Sem informação"]})
+
+    restantes = remove_excluded_buyers(vendas)
+
+    assert list(restantes["comprador"]) == ["Gabriel Figurski", "Sem informação"]
 
 # Hoje = 12/11/2026. O último mês fechado é outubro/2026.
 HOJE = pd.Timestamp("2026-11-12")

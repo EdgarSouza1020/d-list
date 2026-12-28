@@ -87,14 +87,40 @@ def tabela_itens(lista: pd.DataFrame, com_responsavel: bool = False) -> pd.DataF
     return pd.DataFrame(campos).reset_index(drop=True)
 
 
+def _em_bloqueio(carteira: pd.DataFrame) -> pd.DataFrame:
+    """Itens já aprovados (comprador e gerente) que ainda estão ativos em alguma loja."""
+    if "em_bloqueio" not in carteira:
+        return carteira.iloc[0:0]
+    return carteira[carteira["em_bloqueio"]]
+
+
+def tabela_bloqueio(em_bloqueio: pd.DataFrame) -> pd.DataFrame:
+    """Os itens aprovados que ainda não foram bloqueados em todas as lojas, com as lojas que já
+    não têm estoque (essas precisam ser bloqueadas agora) no topo."""
+    d = em_bloqueio.assign(
+        sem_estoque=em_bloqueio.get("lojas_ativas_sem_estoque", 0)
+    ).sort_values(["sem_estoque", "valor_estoque"], ascending=False)
+    aprovado_em = [f"{m[5:7]}/{m[:4]}" if m else "" for m in d.get("aprovado_em", [])]
+    return pd.DataFrame({
+        "Bandeira": d["bandeira"], "Departamento": d["departamento"], "Subgrupo": d["subgrupo"],
+        "Código": d["cod_produto"], "Produto": d["produto"], "Aprovado em": aprovado_em,
+        "Lojas ativas (falta bloquear)": d["lojas_ativas"],
+        "Ativas sem estoque: bloquear agora": d["sem_estoque"],
+        "Estoque (un.)": d["estoque_total"], "Estoque (R$ a custo)": d["valor_estoque"],
+    }).reset_index(drop=True)
+
+
 def dados_comprador(carteira: pd.DataFrame) -> dict:
     """Tudo que o relatório de um comprador precisa, a partir dos itens da carteira dele."""
     lista = carteira[carteira["sugerido_dlist"]]
     analisados = int((~carteira["quadrante"].isin(NAO_ANALISADOS)).sum())
     alertas = carteira[carteira["alerta_maturacao"]]
     top = lista.nlargest(TOP_ITENS, "valor_estoque")
+    bloqueio = tabela_bloqueio(_em_bloqueio(carteira))
     return {
         "lista": lista, "alertas": alertas, "tabela_itens": tabela_itens(lista),
+        "tabela_bloqueio": bloqueio, "n_bloqueio": len(bloqueio),
+        "lojas_bloquear_agora": int(bloqueio["Ativas sem estoque: bloquear agora"].sum()),
         "funil": funil.contagens(carteira), "funil_tabela": funil.tabela(funil.contagens(carteira)),
         "itens": len(lista), "estoque": float(lista["valor_estoque"].sum()),
         "venda": float(lista["venda"].sum()), "analisados": analisados,
@@ -173,6 +199,15 @@ def corpo_email(dados: dict, contexto: dict, saudacao: str, anexo: str,
     if dados["n_alertas"]:
         alerta = layout.destaque(f'Atenção: {dados["n_alertas"]} item(ns) novo(s) em alerta de '
                                  "maturação (detalhes no anexo).")
+    bloqueio = ""
+    if dados.get("n_bloqueio"):
+        bloqueio = layout.destaque(
+            f"<b>{dados['n_bloqueio']} item(ns) já aprovados</b> ainda não foram bloqueados em "
+            "todas as lojas e <b>não entram</b> na contagem de novos itens. Item aprovado precisa "
+            "ser bloqueado em todas as lojas"
+            + (f": <b>{dados['lojas_bloquear_agora']} loja(s)</b> já estão ativas e sem estoque "
+               "e devem ser bloqueadas agora" if dados["lojas_bloquear_agora"] else "")
+            + ". Veja a aba <b>Em bloqueio</b> do anexo.", layout.NEG)
     pedido = ""
     if aprovacao:
         pedido = layout.destaque(
@@ -189,7 +224,7 @@ def corpo_email(dados: dict, contexto: dict, saudacao: str, anexo: str,
         _html_top(dados["lista"], diretoria), alerta,
         layout.paragrafo(f"A lista completa, com os gráficos e o comparativo com o subgrupo, "
                          f"está no anexo <b>{escape(anexo)}</b>."),
-        pedido,
+        pedido, bloqueio,
     ])
     rodape = (f'Gerado em {contexto["geracao"]:%d/%m/%Y}. Itens com menos de 90 dias de venda '
               "não são analisados.")

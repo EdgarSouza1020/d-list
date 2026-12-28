@@ -12,12 +12,13 @@ import xlsxwriter
 
 from app import config
 from app.formato import nome_seguro, rotulo_mercado
-from app.sales import SEM_INFORMACAO
+from app.sales import SEM_INFORMACAO, is_excluded_buyer
 
 APROVAR, REJEITAR = "Aprovar", "Rejeitar"
 APROVADO, REJEITADO, PENDENTE = "Aprovado", "Rejeitado", "Pendente"
 PADRAO_ARQUIVO = "**/D-LIST ????-?? - Aprovação - *.xlsx"
 LINHA_CABECALHO = 1  # a linha 0 é a orientação
+MESES_SEM_REPETIR_REJEITADO = 6  # um item rejeitado só volta a ser sugerido depois disso
 
 COLUNAS = ["Bandeira", "Código", "Produto", "Subgrupo", "Comprador", "Gerente", "Mercado",
            "Estoque (R$ a custo)", "Decisão do comprador", "Decisão do gerente", "Situação",
@@ -154,9 +155,13 @@ def ler_decisoes(pasta: Path | None = None) -> pd.DataFrame:
             "bandeira", "cod_produto", "produto", "subgrupo", "comprador", "gerente",
             "decisao_comprador", "decisao_gerente", "mes_lista", "situacao"])
     decisoes = pd.concat(partes, ignore_index=True)
+    # planilhas de meses anteriores ainda podem ter quem saiu do escopo: não conta, não cobra
+    decisoes = decisoes[~is_excluded_buyer(decisoes["comprador"])].reset_index(drop=True)
     decisoes["situacao"] = [situacao(c, g) for c, g in
                             zip(decisoes["decisao_comprador"], decisoes["decisao_gerente"])]
     return decisoes
+
+
 
 def aprovados(decisoes: pd.DataFrame) -> pd.DataFrame:
     """Os itens aprovados pelos dois. Se o mesmo item aparece em dois meses, vale o mais antigo."""
@@ -179,6 +184,48 @@ def andamento(decisoes: pd.DataFrame, por: str = "comprador") -> pd.DataFrame:
         rejeitados=("rejeitado", "sum"), pendentes=("pendente", "sum"),
     ).reset_index().sort_values("pendentes", ascending=False).reset_index(drop=True)
 
+
+
+def vigentes(decisoes: pd.DataFrame) -> pd.DataFrame:
+    """Uma linha por item: a da planilha mais recente. Um item que continua sem resposta em meses
+    seguidos aparece em várias planilhas, mas só a última conta (para não cobrar duas vezes)."""
+    return decisoes.sort_values("mes_lista", kind="stable").drop_duplicates(
+        ["bandeira", "cod_produto"], keep="last").reset_index(drop=True)
+
+
+def aplicar_historico(classificacao: pd.DataFrame, decisoes: pd.DataFrame,
+                      hoje: pd.Timestamp) -> pd.DataFrame:
+    """O que já foi decidido em meses anteriores, para não perguntar de novo:
+
+    - **aprovado** (comprador e gerente): continua na análise enquanto o item estiver ativo em
+      alguma loja, mas vira `em_bloqueio` (com `aprovado_em`) e deixa de ser sugestão nova;
+    - **rejeitado** há menos de 6 meses: deixa de ser sugerido (volta depois desse prazo).
+    Devolve uma cópia com as colunas `em_bloqueio`, `aprovado_em` e `rejeitado_recente`.
+    """
+    r = classificacao.copy()
+    r["em_bloqueio"], r["aprovado_em"], r["rejeitado_recente"] = False, "", False
+    if decisoes.empty:
+        return r
+    chaves = list(zip(r["bandeira"], r["cod_produto"].astype(str)))
+
+    aprovados_em = {(b, c): m for b, c, m in zip(*(aprovados(decisoes)[k] for k in (
+        "bandeira", "cod_produto", "mes_lista")))}
+    r["aprovado_em"] = [aprovados_em.get(k, "") for k in chaves]
+    r["em_bloqueio"] = r["aprovado_em"] != ""
+
+    rejeitados = decisoes[decisoes["situacao"] == REJEITADO]
+    ultimo_mes = rejeitados.groupby(["bandeira", "cod_produto"])["mes_lista"].max()
+    meses_desde = {
+        k: (hoje.year - int(m[:4])) * 12 + hoje.month - int(m[5:7]) for k, m in ultimo_mes.items()
+    }
+    r["rejeitado_recente"] = [
+        meses_desde.get(k, 99) < MESES_SEM_REPETIR_REJEITADO and not aprovado
+        for k, aprovado in zip(chaves, r["em_bloqueio"])
+    ]
+    r["sugerido_dlist"] = r["sugerido_dlist"] & ~r["em_bloqueio"] & ~r["rejeitado_recente"]
+    return r
+
+
 COLUNAS_PENDENCIAS = ["tipo", "destinatario", "email", "assunto", "itens_pendentes", "total_itens",
                       "aprovados", "rejeitados"]
 
@@ -188,6 +235,8 @@ def pendencias(decisoes: pd.DataFrame, emails: dict[str, str]) -> pd.DataFrame:
     sem a decisão do comprador) e por gerente (itens sem a decisão do gerente). Item já rejeitado
     por um dos dois não está mais pendente. `emails` = {nome em minúsculas: e-mail}."""
     abertos = decisoes[decisoes["situacao"] == PENDENTE]
+    abertos = abertos.merge(vigentes(decisoes)[["bandeira", "cod_produto", "mes_lista"]],
+                            on=["bandeira", "cod_produto", "mes_lista"])  # só a planilha mais nova
     linhas = []
     for tipo, resposta in (("comprador", "decisao_comprador"), ("gerente", "decisao_gerente")):
         sem_resposta = abertos[~abertos[resposta].isin([APROVAR, REJEITAR])]

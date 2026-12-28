@@ -25,6 +25,7 @@ from app.metrics import compute_metrics, variacao_anual
 from app.novos import marcar_alertas, marcar_novos
 from app.sales import (
     check_sales_are_current, filter_eligible, keep_closed_months, normalize_sales,
+    remove_excluded_buyers,
     remove_excluded_departments,
 )
 from app.stock import keep_active_products, read_stock, stock_summary
@@ -50,7 +51,7 @@ def main() -> None:
         print(f"Aviso: o arquivo do mercado ({MERCADO_PATH.name}) tem {idade_mercado} dias. "
               "Faça a raspagem do mês antes de rodar.")
     print(f"Vendas carregadas: {bruto['mes_ref'].min():%m/%Y} a {bruto['mes_ref'].max():%m/%Y}")
-    sem_departamentos = remove_excluded_departments(bruto)
+    sem_departamentos = remove_excluded_buyers(remove_excluded_departments(bruto))
 
     # Só o que está ativo em alguma loja da bandeira: delistar é bloquear
     estoque = read_stock()
@@ -62,7 +63,7 @@ def main() -> None:
     classificacao = classify_items(metricas)
     gravar_parquet(funil.etapas_previas([
         (f"Itens com venda na base (desde {bruto['mes_ref'].min():%m/%Y})", bruto),
-        ("Sem Açougue, FLV e Almoxarifado", sem_departamentos),
+        ("Sem Açougue, FLV, Almoxarifado e compradores fora do escopo", sem_departamentos),
         ("Ativos em alguma loja da bandeira (não bloqueados)", ativos),
         ("Com código de barras real e não pesáveis", sales),
         ("Com venda no ano móvel: entram na análise", metricas),
@@ -71,7 +72,8 @@ def main() -> None:
     mercado = normalize_market(load_data(MERCADO_PATH))
     mercado = rank_in_category(dedupe_market(mercado))
     classificacao = market_performance(attach_market_context(classificacao, mercado))
-    colunas_estoque = ["lojas_ativas", "estoque_total", "lojas_com_estoque", "valor_estoque"]
+    colunas_estoque = ["lojas_ativas", "lojas_ativas_sem_estoque", "estoque_total",
+                       "lojas_com_estoque", "valor_estoque"]
     classificacao = classificacao.merge(stock_summary(estoque), on=["bandeira", "cod_produto"],
                                         how="left")
     classificacao[colunas_estoque] = classificacao[colunas_estoque].fillna(0)

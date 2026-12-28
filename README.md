@@ -124,11 +124,30 @@ não respondeu (e o n8n mandar o lembrete), rode `python main.py --pendencias`: 
 `envio/pendencias.csv`. Para colocar tudo para rodar na empresa (n8n, pasta compartilhada), veja
 o [deploy/README.md](deploy/README.md).
 
+**O que o mês seguinte faz com o que já foi decidido:**
+- **Aprovado** (comprador e gerente): não é perguntado de novo. Enquanto o item estiver ativo em
+  alguma loja, continua no relatório do comprador, na aba **Em bloqueio**, e **não** conta como item
+  novo sugerido. Ele sai do relatório quando for bloqueado em **todas** as lojas da bandeira.
+- **Rejeitado:** não volta a ser sugerido por **6 meses** (`MESES_SEM_REPETIR_REJEITADO`); depois
+  disso pode voltar à lista.
+- **Sem resposta:** o item é cobrado toda segunda enquanto ninguém responder; se aparecer em duas
+  planilhas, só a mais nova conta.
+
 **2. Acompanhamento do estoque (todo dia).** Para cada item aprovado, mostra em cada loja da bandeira
-se ele está **ativo** (falta bloquear), **bloqueado com estoque** (precisa escoar) ou **bloqueado sem
-estoque** (já saiu), com o estoque e o valor a custo, e a **variação** desde a primeira vez que o item
-entrou no acompanhamento. Usa o `fato_produto_unidade_estoque.parquet` do gestor (status, estoque e
-custo por loja), que se atualiza todo dia.
+a situação, com o estoque e o valor a custo, e a **variação** desde a primeira vez que o item entrou
+no acompanhamento:
+
+| Situação | O que significa |
+|---|---|
+| **Ativo sem estoque: bloquear agora** | OBRIGATÓRIO: ativo e sem estoque, não há motivo para manter. É o que o e-mail diário cobra |
+| **Ativo com estoque: falta bloquear** | pode terminar de vender, mas deve bloquear quando o estoque zerar |
+| **Bloqueado com estoque** | já bloqueado, falta escoar o estoque |
+| **Bloqueado sem estoque** | o item já saiu dessa loja |
+
+O resumo traz os **principais pontos do dia** (o que bloquear, andamento do escoamento, onde o
+estoque não baixa há 7+ dias e onde ele está concentrado). Usa o `fato_produto_unidade_estoque.parquet`
+do gestor (status, estoque e custo por loja), que se atualiza todo dia. **O e-mail diário só sai**
+(um por comprador) **quando há loja ativa e sem estoque**; sem nada para bloquear, ninguém recebe.
 
 ```powershell
 .venv\Scripts\python main.py --acompanhamento

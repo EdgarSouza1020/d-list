@@ -86,5 +86,9 @@ def pendencias():
 
 @app.post("/acompanhamento")
 def acompanhamento():
-    """O acompanhamento diário: traz o estoque novo e atualiza os Excel dos itens aprovados."""
-    return {"status": "ok", "log": _rodar("--acompanhamento")}
+    """O acompanhamento diário: traz o estoque novo e atualiza os Excel dos itens aprovados.
+    Devolve os avisos do dia: um por comprador com loja ativa e sem estoque para bloquear (sem
+    ninguém nessa situação, a lista vem vazia e o n8n não envia nada)."""
+    log = _rodar("--acompanhamento")
+    avisos = envio.ler_avisos()
+    return {"status": "ok", "total": len(avisos), "envios": avisos, "log": log}

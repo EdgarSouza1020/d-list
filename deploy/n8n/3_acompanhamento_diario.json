@@ -98,7 +98,7 @@
       "typeVersion": 2.1,
       "position": [
         720,
-        100
+        300
       ],
       "parameters": {
         "fromEmail": "D-LIST Comercial <SEU_EMAIL@redetop.com.br>",
@@ -107,6 +107,71 @@
         "emailFormat": "text",
         "options": {},
         "text": "={{ JSON.stringify($json).slice(0, 3000) }}"
+      }
+    },
+    {
+      "id": "7d0c4a73-48d4-58b8-bd90-cae57fb99692",
+      "name": "Um aviso por comprador",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        720,
+        100
+      ],
+      "parameters": {
+        "fieldToSplitOut": "envios",
+        "options": {}
+      }
+    },
+    {
+      "id": "254b7741-5aed-5cd3-9fed-4414a2df13f0",
+      "name": "Tem e-mail?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        960,
+        100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "45694b71-483e-506c-8b46-2cc45e2046b9",
+              "leftValue": "={{ $('Configuração').item.json.modo_teste || String($json.email || '').trim() !== '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6b35f2c7-6b1b-5954-a9f0-1c6a2e1442d7",
+      "name": "Enviar aviso de estoque",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        100
+      ],
+      "parameters": {
+        "fromEmail": "D-LIST Comercial <SEU_EMAIL@redetop.com.br>",
+        "toEmail": "={{ $('Configuração').item.json.modo_teste ? $('Configuração').item.json.email_teste : $('Tem e-mail?').item.json.email }}",
+        "subject": "={{ ($('Configuração').item.json.modo_teste ? '[TESTE - seria para ' + $('Tem e-mail?').item.json.destinatario + '] ' : '') + $('Tem e-mail?').item.json.assunto }}",
+        "emailFormat": "html",
+        "options": {},
+        "html": "={{ $('Tem e-mail?').item.json.corpo_html }}"
       }
     }
   ],
@@ -146,10 +211,38 @@
     },
     "Atualizar o acompanhamento": {
       "main": [
-        [],
+        [
+          {
+            "node": "Um aviso por comprador",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Avisar erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um aviso por comprador": {
+      "main": [
+        [
+          {
+            "node": "Tem e-mail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem e-mail?": {
+      "main": [
+        [
+          {
+            "node": "Enviar aviso de estoque",
             "type": "main",
             "index": 0
           }

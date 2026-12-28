@@ -34,6 +34,9 @@ COLUNAS_ITENS = {
 }
 
 COMO_LER = [
+    ("Aba Em bloqueio", "Itens que o comprador e o gerente já aprovaram e que ainda estão ativos "
+     "em alguma loja. Não são sugestões novas e não entram nos números do topo. Aprovado precisa "
+     "ser bloqueado em todas as lojas: as ativas SEM estoque devem ser bloqueadas agora."),
     ("Para que serve", "Lista os itens que o sistema sugere tirar do sortimento (D-LIST). O "
      "sistema SUGERE; a decisão é sempre de uma pessoa."),
     ("Quem é comparado com quem", "Cada item só é comparado com os outros do mesmo subgrupo e da "
@@ -222,6 +225,11 @@ def resumo_comprador(livro, ws, f: dict, dados: dict, contexto: dict) -> None:
         (dados["venda_txt"], "venda desses itens no ano móvel", DOURADO),
         (dados["pct_txt"], f"dos {dados['analisados_txt']} itens analisados", VERDE),
     ])
+    if dados["n_bloqueio"]:
+        ws.merge_range(6, 0, 6, ULTIMA_COLUNA, (
+            f"{dados['n_bloqueio']} item(ns) já aprovado(s) ainda não foram bloqueados em todas as "
+            f"lojas (aba 'Em bloqueio'). Lojas ativas sem estoque para bloquear agora: "
+            f"{dados['lojas_bloquear_agora']}."), f["aviso"])
     if dados["lista"].empty:
         ws.merge_range(8, 0, 8, ULTIMA_COLUNA, "Nenhum item da sua carteira foi sugerido para a "
                        "D-LIST neste mês.", f["secao"])
@@ -389,6 +397,32 @@ def aba_itens(livro, f: dict, nome: str, tabela: pd.DataFrame, nota: str) -> Non
     _formatar_itens(livro, ws, titulos, len(tabela) + 1)
 
 
+def aba_bloqueio(livro, f: dict, tabela: pd.DataFrame) -> None:
+    """Itens já aprovados para a D-LIST que ainda estão ativos em alguma loja."""
+    ws = livro.add_worksheet("Em bloqueio")
+    pagina(ws, repetir_linha=1)
+    ws.write(0, 0, "Itens JÁ APROVADOS (comprador e gerente) que ainda não foram bloqueados em "
+                   "todas as lojas. Não são sugestões novas. Lojas ativas SEM estoque devem ser "
+                   "bloqueadas agora.", f["aviso"])
+    colunas = [("Bandeira", "txt", 11), ("Departamento", "txt", 20), ("Subgrupo", "txt", 24),
+               ("Código", "txt", 10), ("Produto", "txt", 44), ("Aprovado em", "txt", 12),
+               ("Lojas ativas (falta bloquear)", "int", 14),
+               ("Ativas sem estoque: bloquear agora", "int", 16), ("Estoque (un.)", "int", 12),
+               ("Estoque (R$ a custo)", "brl", 14)]
+    ws.set_row(1, 44)
+    for col, (titulo, formato, largura) in enumerate(colunas):
+        ws.set_column(col, col, largura)
+        ws.write(1, col, titulo, f["cab"])
+        for linha, dado in enumerate(tabela[titulo], start=2):
+            valor(ws, linha, col, dado, f[formato])
+    if len(tabela):
+        ws.autofilter(1, 0, len(tabela) + 1, len(colunas) - 1)
+        ws.freeze_panes(2, 5)
+        ws.conditional_format(2, 7, len(tabela) + 1, 7, {
+            "type": "cell", "criteria": ">", "value": 0,
+            "format": livro.add_format({"bg_color": "#FF9C9C", "bold": True})})
+
+
 def aba_alertas(livro, f: dict, alertas: pd.DataFrame, com_responsavel: bool) -> None:
     ws = livro.add_worksheet("Alertas de itens novos")
     pagina(ws, repetir_linha=1)
@@ -460,6 +494,8 @@ def escrever_comprador(arquivo, dados: dict, contexto: dict) -> None:
     aba_itens(livro, f, "Itens D-LIST", dados["tabela_itens"],
               f"Comprador: {contexto['nome']}  ·  do maior para o menor estoque parado. "
               "Use os filtros dos cabeçalhos.")
+    if dados["n_bloqueio"]:
+        aba_bloqueio(livro, f, dados["tabela_bloqueio"])
     aba_alertas(livro, f, dados["alertas"], com_responsavel=False)
     aba_como_ler(livro, f, contexto)
     livro.close()

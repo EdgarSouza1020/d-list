@@ -26,7 +26,7 @@ montar nenhuma pasta**: os Excel vêm pela própria API. Três fluxos (arquivos 
 |---|---|---|
 | **Dia 10, 7h** | `POST /mensal` | analisa, gera os Excel, cria as planilhas de aprovação e devolve um e-mail por comprador |
 | **Toda segunda, 8h** | `POST /pendencias` | devolve quem ainda não respondeu (comprador ou gerente), com o lembrete pronto |
-| **Todo dia, 8h** | `POST /acompanhamento` | traz o estoque do dia e atualiza o acompanhamento dos itens aprovados |
+| **Todo dia, 8h** | `POST /acompanhamento` | traz o estoque do dia, atualiza o acompanhamento dos itens aprovados e devolve um **aviso por comprador que tem loja ativa e sem estoque** (sem ninguém nessa situação, não envia nada) |
 
 Só roda uma coisa por vez: se o n8n chamar enquanto outra execução está em andamento, a API responde
 409. Se o `main.py` falhar (vendas atrasadas, pasta fora do ar...), responde 500 com o fim do log, e o
@@ -106,7 +106,10 @@ O que cada fluxo faz:
   erro, avisa o administrador.
 - **2 Lembrete semanal:** chama `/pendencias` e envia um lembrete a cada comprador ou gerente que ainda
   não respondeu. Com tudo respondido, não envia nada.
-- **3 Acompanhamento diário:** chama `/acompanhamento`. Só avisa se falhar.
+- **3 Acompanhamento diário:** chama `/acompanhamento`, que atualiza os Excel da pasta
+  `Acompanhamento de Estoque`. Para cada comprador com **loja ativa e sem estoque** de item aprovado,
+  envia um e-mail "bloquear hoje" com as lojas, o resumo e os principais pontos. Sem ninguém nessa
+  situação, não envia nada. Se falhar, avisa o administrador.
 
 O visual dos e-mails (cores, assinatura) está em `app/email_layout.py` e `app/assinatura.py`. Para
 usar a assinatura oficial, substitua o `app/assinatura.py` pelo do outro projeto.

@@ -6,8 +6,11 @@ from html import escape
 
 import pandas as pd
 
+from app import acompanhamento as acomp
 from app import config
 from app import email_layout as layout
+from app.formato import brl, inteiro
+from app.sales import SEM_INFORMACAO
 
 
 def _ler(caminho) -> pd.DataFrame:
@@ -75,3 +78,82 @@ def pendencias() -> list[dict]:
     for linha in lista:
         linha["corpo_html"] = corpo_pendencia(linha)
     return lista
+
+
+# ------------------------------------------------- aviso diário: lojas para bloquear
+
+LIMITE_ITENS_NO_AVISO = 20
+ARQUIVO_AVISOS = "avisos_estoque.json"
+
+
+def corpo_aviso_estoque(nome: str, lojas: pd.DataFrame) -> str:
+    """O e-mail do dia para o comprador: as lojas ativas e sem estoque dos itens que ele aprovou
+    para a D-LIST (bloquear agora), mais os principais pontos do acompanhamento dele."""
+    itens = acomp.por_item(lojas)
+    agora = itens[itens["bloquear_agora"] > 0]
+    n_lojas = int(agora["bloquear_agora"].sum())
+    linhas = [[f"{escape(str(r.produto))}<br><span style='color:{layout.MUTED};font-size:11px'>"
+               f"{escape(str(r.cod_produto))} · {escape(str(r.bandeira))}</span>",
+               escape(r.lojas_bloquear), str(int(r.bloquear_agora))]
+              for r in agora.head(LIMITE_ITENS_NO_AVISO).itertuples()]
+    resto = len(agora) - LIMITE_ITENS_NO_AVISO
+    pontos = "".join(f'<li style="margin:4px 0">{escape(p)}</li>'
+                     for p in acomp.principais_pontos(lojas))
+    ativas_com_estoque = int(itens["falta"].sum())
+    corpo = "".join([
+        layout.paragrafo(f"Olá, {escape(_primeiro_nome(nome))}!"),
+        layout.paragrafo(
+            "Item aprovado para a D-LIST precisa ser <b>bloqueado em todas as lojas</b>. "
+            f"Hoje <b>{inteiro(n_lojas)} loja(s)</b> estão <b>ativas e sem estoque</b>, em "
+            f"<b>{len(agora)} item(ns)</b>: não há motivo para mantê-las ativas."),
+        layout.cartoes([
+            (inteiro(n_lojas), "lojas para bloquear agora", layout.NEG),
+            (inteiro(ativas_com_estoque), "lojas ativas ainda com estoque", layout.AMBAR),
+            (brl(itens["valor"].sum()), "estoque restante a custo", layout.AZUL),
+        ]),
+        layout.titulo_secao("Bloqueie hoje"),
+        layout.tabela(["Produto", "Lojas para bloquear", "Qtde"], linhas, esquerda=2),
+        layout.paragrafo(f"... e mais {resto} item(ns): veja o Excel do acompanhamento.",
+                         layout.MUTED, "12px") if resto > 0 else "",
+        layout.titulo_secao("Principais pontos"),
+        f'<ul style="margin:6px 0 0;padding-left:18px;font-size:12.5px;color:{layout.TEXTO};'
+        f'line-height:1.5">{pontos}</ul>',
+        layout.destaque(
+            "O detalhe por loja, dia a dia, está na pasta <b>Acompanhamento de Estoque</b> do "
+            f"compartilhamento da área comercial, no arquivo <b>Acompanhamento - Comprador - "
+            f"{escape(nome)}.xlsx</b>.", layout.AZUL),
+    ])
+    posicao = f"{lojas['data'].max():%d/%m/%Y}"
+    return layout.moldura("Estoque da D-LIST: bloquear agora", f"{escape(nome)} · posição de "
+                          f"{posicao}", corpo, "Este aviso só sai nos dias em que há loja ativa "
+                          "sem estoque para bloquear.")
+
+
+def avisos_de_estoque(lojas: pd.DataFrame, emails: dict[str, str]) -> list[dict]:
+    """Um aviso por comprador que tem loja ativa e sem estoque. Sem nada para bloquear, vazio."""
+    sem_estoque = lojas[lojas["situacao"] == acomp.BLOQUEAR_AGORA]
+    avisos = []
+    for nome in sorted(sem_estoque["comprador"].dropna().unique(), key=str):
+        if not str(nome).strip() or nome == SEM_INFORMACAO:
+            continue
+        parte = lojas[lojas["comprador"] == nome]
+        n = int((parte["situacao"] == acomp.BLOQUEAR_AGORA).sum())
+        avisos.append({
+            "tipo": "comprador", "destinatario": nome,
+            "email": emails.get(str(nome).strip().lower(), ""),
+            "assunto": f"D-LIST estoque: {n} {'loja' if n == 1 else 'lojas'} para bloquear hoje",
+            "lojas_bloquear": n, "corpo_html": corpo_aviso_estoque(nome, parte),
+        })
+    return avisos
+
+
+def gravar_avisos(avisos: list[dict]) -> None:
+    """Guarda os avisos do dia para a API entregar ao n8n (lista vazia = nada a avisar)."""
+    config.ENVIO_DIR.mkdir(parents=True, exist_ok=True)
+    (config.ENVIO_DIR / ARQUIVO_AVISOS).write_text(
+        json.dumps(avisos, ensure_ascii=False), encoding="utf-8")
+
+
+def ler_avisos() -> list[dict]:
+    caminho = config.ENVIO_DIR / ARQUIVO_AVISOS
+    return json.loads(caminho.read_text(encoding="utf-8")) if caminho.exists() else []

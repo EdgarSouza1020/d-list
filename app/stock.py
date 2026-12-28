@@ -47,13 +47,17 @@ def keep_active_products(sales: pd.DataFrame, stock: pd.DataFrame) -> pd.DataFra
 
 
 def stock_summary(stock: pd.DataFrame) -> pd.DataFrame:
-    """Por bandeira e produto: lojas ativas, unidades em estoque, lojas com estoque e valor
-    parado (estoque x custo unitário)."""
+    """Por bandeira e produto: lojas ativas, lojas ativas sem estoque (as que já podem ser
+    bloqueadas), unidades em estoque, lojas com estoque e valor parado (estoque x custo)."""
     df = _com_bandeira(stock)
     chave = ["bandeira", "cod_produto"]
     ativas = (
         df[df["status"].str.strip().eq(ATIVO)].groupby(chave)["idunidade"].nunique()
         .rename("lojas_ativas")
+    )
+    ativas_sem_estoque = (
+        df[df["status"].str.strip().eq(ATIVO) & (df["estoque"] <= 0)].groupby(chave)["idunidade"]
+        .nunique().rename("lojas_ativas_sem_estoque")
     )
     com_estoque = df[df["estoque"] > 0].copy()
     com_estoque["valor_estoque"] = com_estoque["estoque"] * com_estoque["custo_estoque"]
@@ -62,4 +66,4 @@ def stock_summary(stock: pd.DataFrame) -> pd.DataFrame:
         lojas_com_estoque=("idunidade", "nunique"),
         valor_estoque=("valor_estoque", "sum"),
     )
-    return pd.concat([ativas, parado], axis=1).fillna(0).reset_index()
+    return pd.concat([ativas, ativas_sem_estoque, parado], axis=1).fillna(0).reset_index()

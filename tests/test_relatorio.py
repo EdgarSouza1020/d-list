@@ -183,3 +183,41 @@ def test_dados_do_comprador_nao_alteram_o_resultado_original(coluna):
     dados_comprador(resultado[resultado["comprador"] == "Ana Souza"])
 
     assert resultado[coluna].tolist() == antes
+
+
+def _com_um_item_em_bloqueio():
+    r = _resultado()
+    r["em_bloqueio"], r["aprovado_em"] = False, ""
+    r["lojas_ativas_sem_estoque"] = 0
+    alvo = r["cod_produto"] == "3"  # item da Ana que já estava aprovado
+    r.loc[alvo, ["em_bloqueio", "aprovado_em", "lojas_ativas_sem_estoque"]] = [True, "2026-11", 2]
+    r.loc[alvo, "sugerido_dlist"] = False
+    return r
+
+
+def test_item_aprovado_aparece_na_aba_em_bloqueio_e_nao_conta_como_sugestao_nova(tmp_path):
+    resultado = _com_um_item_em_bloqueio()
+    carteira = resultado[resultado["comprador"] == "Ana Souza"]
+
+    dados = dados_comprador(carteira)
+
+    assert dados["itens"] == 2 and dados["n_bloqueio"] == 1  # os dois números separados
+    assert dados["lojas_bloquear_agora"] == 2
+    linha = dados["tabela_bloqueio"].iloc[0]
+    assert linha["Aprovado em"] == "11/2026" and linha["Código"] == "3"
+    pasta = gerar_todos(resultado, tmp_path, GERACAO, contatos=tmp_path / "x.csv")
+    livro = load_workbook(pasta / "D-LIST 2026-12 - Comprador - Ana Souza.xlsx")
+    assert "Em bloqueio" in livro.sheetnames
+    assert "Em bloqueio" not in load_workbook(
+        pasta / "D-LIST 2026-12 - Comprador - Bia Lima.xlsx").sheetnames
+
+
+def test_email_cobra_o_bloqueio_dos_itens_ja_aprovados():
+    resultado = _com_um_item_em_bloqueio()
+    dados = dados_comprador(resultado[resultado["comprador"] == "Ana Souza"])
+    contexto = {"escopo": "Comprador: Ana Souza", "periodo": {"ano_movel": "dez/2025 a nov/2026"},
+                "geracao": GERACAO}
+
+    html = corpo_email(dados, contexto, "Olá, Ana!", "relatorio.xlsx")
+
+    assert "1 item(ns) já aprovados" in html and "2 loja(s)" in html and "Em bloqueio" in html
