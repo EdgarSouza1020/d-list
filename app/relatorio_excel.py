@@ -478,6 +478,9 @@ def aba_como_ler(livro, f: dict, contexto: dict) -> None:
          f"variações comparam com {contexto['periodo']['ano_anterior']}."),
         ("Período do mercado", contexto["mercado"]),
     ]
+    if contexto.get("estoque"):
+        linhas.append(("Estoque", f"{contexto['estoque']}. Itens bloqueados depois dessa data "
+                       "ainda podem aparecer como ativos."))
     for i, (rotulo, texto) in enumerate(linhas, start=2):
         ws.set_row(i, 48 if len(texto) > 130 else 32)
         ws.write(i, 0, rotulo, f["negrito"])

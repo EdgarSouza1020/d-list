@@ -226,8 +226,9 @@ def corpo_email(dados: dict, contexto: dict, saudacao: str, anexo: str,
                          f"está no anexo <b>{escape(anexo)}</b>."),
         pedido, bloqueio,
     ])
-    rodape = (f'Gerado em {contexto["geracao"]:%d/%m/%Y}. Itens com menos de 90 dias de venda '
-              "não são analisados.")
+    estoque = f' {contexto["estoque"]}.' if contexto.get("estoque") else ""
+    rodape = (f'Gerado em {contexto["geracao"]:%d/%m/%Y}.{estoque} Itens com menos de 90 dias '
+              "de venda não são analisados.")
     subtitulo = f'{escape(contexto["escopo"])} · Ano móvel: {contexto["periodo"]["ano_movel"]}'
     return layout.moldura("Relatório mensal", subtitulo, corpo, rodape)
 
@@ -254,8 +255,12 @@ def _contexto(base: pd.DataFrame, escopo: str, geracao: pd.Timestamp, nome: str 
     textos = base["mercado_periodo"].dropna()
     mercado = periodo_mercado(textos.iloc[0]) if len(textos) else "Sem dados de mercado."
     subtitulo = f"{escopo}  ·  Ano móvel: {periodo['ano_movel']}  ·  Gerado em {geracao:%d/%m/%Y}"
+    datas = base["data_estoque"].dropna() if "data_estoque" in base else []
+    estoque = f"Posição de estoque de {pd.Timestamp(datas.max()):%d/%m/%Y}" if len(datas) else ""
+    if estoque:
+        subtitulo += f"  ·  {estoque}"
     return {"nome": nome, "escopo": escopo, "periodo": periodo, "mercado": mercado,
-            "geracao": geracao, "subtitulo": subtitulo}
+            "geracao": geracao, "subtitulo": subtitulo, "estoque": estoque}
 
 
 def gravar_comprador(nome: str, carteira: pd.DataFrame, pasta: Path, geracao: pd.Timestamp,

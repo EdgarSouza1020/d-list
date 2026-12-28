@@ -83,6 +83,41 @@ def test_read_stock_padroniza_colunas_converte_a_data_e_mantem_so_lojas_do_grupo
     assert r.loc[0, "data"] == pd.Timestamp("2026-11-12")
 
 
+def test_read_stock_usa_o_excel_mais_novo_com_status_do_parquet(tmp_path):
+    pd.DataFrame({
+        "%IdProduto": ["1", "2", "3"], "IdUnidade": ["007", "007", "007"],
+        "Status": ["Ativo", "Ativo", "Bloqueado"], "Estoque": [5.0, 5.0, 0.0],
+        "Custo Estoque": [1.0, 1.0, 1.0], "data": [46338, 46338, 46338],
+    }).to_parquet(tmp_path / "estoque.parquet")
+    pd.DataFrame({
+        "Data": [pd.Timestamp("2026-12-27")] * 2,
+        "Unidade Resumo": ["007 - Bela Vista", "007 - Bela Vista"],
+        "Cód. Produto": [1, 4], "Produto": ["a", "d"],
+        "Qtde. Estoque": [10, 2], "Custo Estoque R$": [50, 8],
+    }).to_excel(tmp_path / "estoque_27-12.xlsx", index=False)
+
+    r = read_stock(tmp_path / "estoque.parquet").set_index("idproduto")
+
+    assert r.loc["1", "estoque"] == 10 and r.loc["1", "custo_estoque"] == 5
+    assert r.loc["2", "estoque"] == 0 and r.loc["2", "status"] == "Ativo"  # fora do Excel: zero
+    assert r.loc["3", "status"] == "Bloqueado"
+    assert r.loc["4", "status"] == "Ativo"  # só no Excel: entra como ativo
+    assert (r["data"] == pd.Timestamp("2026-12-27")).all()
+
+
+def test_read_stock_ignora_excel_mais_antigo_que_o_parquet(tmp_path):
+    pd.DataFrame({
+        "%IdProduto": ["1"], "IdUnidade": ["007"], "Status": ["Ativo"], "Estoque": [5.0],
+        "Custo Estoque": [1.0], "data": [46400],
+    }).to_parquet(tmp_path / "estoque.parquet")
+    pd.DataFrame({
+        "Data": [pd.Timestamp("2026-12-27")], "Unidade Resumo": ["007 - Bela Vista"],
+        "Cód. Produto": [1], "Produto": ["a"], "Qtde. Estoque": [10], "Custo Estoque R$": [50],
+    }).to_excel(tmp_path / "estoque_27-12.xlsx", index=False)
+
+    assert read_stock(tmp_path / "estoque.parquet").loc[0, "estoque"] == 5
+
+
 def test_stock_summary_conta_lojas_ativas_sem_estoque():
     estoque = pd.DataFrame({
         "idproduto": ["1", "1", "1"], "idunidade": ["007", "009", "010"],

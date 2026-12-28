@@ -39,6 +39,9 @@ LOJAS_GRUPO = tuple(sorted(BANDEIRA_DA_LOJA))
 
 # Entradas
 ESTOQUE_PATH = INPUT_DIR / "fato_produto_unidade_estoque.parquet"
+# Provisório: enquanto o parquet de estoque não for atualizado, vale o Excel mais novo
+# estoque_*.xlsx desta pasta (só quantidade e custo; o status vem do parquet).
+ESTOQUE_EXCEL_GLOB = "estoque_*.xlsx"
 MERCADO_PATH = INPUT_DIR / "export.xlsx"  # exportação do Nielsen
 # O relatório de mercado é baixado do NielsenIQ uma vez por mês (main.py --mercado, dia 7). O
 # usuário e a senha ficam nas variáveis NIELSEN_USUARIO e NIELSEN_SENHA, nunca no código.

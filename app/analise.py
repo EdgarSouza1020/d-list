@@ -93,6 +93,7 @@ def main() -> None:
     classificacao.insert(0, "chave_sku", chave)
     mes_referencia = hoje.normalize().replace(day=1) - pd.DateOffset(months=1)
     classificacao.insert(1, "mes_referencia", mes_referencia)
+    classificacao["data_estoque"] = estoque["data"].max()
 
     # O que a tela lê
     gravar_parquet(vendas_mensais, SERIES_PATH)
