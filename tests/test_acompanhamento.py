@@ -93,7 +93,7 @@ def test_gera_um_excel_por_comprador_gerente_e_o_da_diretoria(tmp_path, monkeypa
         "Acompanhamento - Diretoria.xlsx", "Acompanhamento - Gerente - Gui.xlsx",
     ]
     ana = load_workbook(pasta / "Acompanhamento - Comprador - Ana.xlsx")
-    assert ana.sheetnames == ["Resumo", "Por item", "Por loja", "Como ler"]
+    assert ana.sheetnames == ["Resumo", "Por item", "Por loja", "Concluídos", "Como ler"]
     assert ana["Resumo"]["A4"].value == "2"  # itens aprovados da Ana
     diretoria = load_workbook(pasta / "Acompanhamento - Diretoria.xlsx")
     assert "Aprovações" in diretoria.sheetnames
@@ -168,3 +168,13 @@ def test_excel_do_acompanhamento_traz_os_principais_pontos(tmp_path, monkeypatch
     textos = [c.value for linha in resumo.iter_rows() for c in linha if c.value]
     assert "Principais pontos de hoje" in textos
     assert any("Ação obrigatória" in str(t) for t in textos)
+
+
+def test_item_concluido_so_quando_todas_as_lojas_estao_bloqueadas_sem_estoque():
+    lojas = pd.DataFrame({
+        "bandeira": ["Rede Top"] * 4, "cod_produto": ["1", "1", "2", "2"],
+        "situacao": [acomp.ENCERRADO, acomp.ENCERRADO, acomp.ENCERRADO,
+                     acomp.BLOQUEADO_COM_ESTOQUE],
+    })
+
+    assert list(acomp.item_concluido(lojas)) == [True, True, False, False]

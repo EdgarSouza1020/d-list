@@ -28,6 +28,8 @@ COMO_LER = [
     ("Bloqueado com estoque", "Já bloqueado, mas ainda sobra estoque na loja (precisa escoar, "
      "devolver ou transferir)."),
     ("Bloqueado sem estoque", "Bloqueado e sem estoque: o item já saiu dessa loja."),
+    ("Aba Concluídos", "Itens bloqueados e sem estoque em TODAS as lojas. Saem das abas Por item "
+     "e Por loja e ficam aqui como histórico: não pedem mais nenhuma ação."),
     ("Estoque inicial e variação", "O estoque inicial é o da primeira vez que o item entrou "
      "neste acompanhamento. A variação é o estoque de hoje menos o inicial (negativo = estoque "
      "diminuiu)."),
@@ -47,6 +49,13 @@ COLUNAS_ITEM = [
     ("Estoque inicial (un.)", "estoque_inicial", "int", 12), ("Estoque hoje (un.)", "estoque",
                                                               "int", 12),
     ("Variação (un.)", "variacao", "int", 11), ("Estoque hoje (R$ a custo)", "valor", "brl", 14),
+]
+COLUNAS_CONCLUIDO = [
+    ("Bandeira", "bandeira", "txt", 11), ("Código", "cod_produto", "txt", 10),
+    ("Produto", "produto", "txt", 44), ("Subgrupo", "subgrupo", "txt", 24),
+    ("Comprador", "comprador", "txt", 22), ("Gerente", "gerente", "txt", 22),
+    ("Lojas bloqueadas sem estoque", "encerradas", "int", 14),
+    ("Estoque inicial (un.)", "estoque_inicial", "int", 12),
 ]
 COLUNAS_LOJA = [
     ("Bandeira", "bandeira", "txt", 11), ("Loja", "loja", "centro", 7),
@@ -162,8 +171,11 @@ def escrever(arquivo: Path, titulo: str, subtitulo: str, lojas: pd.DataFrame,
     livro = xlsxwriter.Workbook(temporario)
     f = formatos(livro)
     _resumo(livro, f, lojas, titulo, subtitulo, grupo)
-    _aba_tabela(livro, f, "Por item", acomp.por_item(lojas), COLUNAS_ITEM)
-    _aba_tabela(livro, f, "Por loja", lojas, COLUNAS_LOJA)
+    # O que já terminou sai de "Por item" e "Por loja" e fica só em "Concluídos"
+    pronto = acomp.item_concluido(lojas)
+    _aba_tabela(livro, f, "Por item", acomp.por_item(lojas[~pronto]), COLUNAS_ITEM)
+    _aba_tabela(livro, f, "Por loja", lojas[~pronto].reset_index(drop=True), COLUNAS_LOJA)
+    _aba_tabela(livro, f, "Concluídos", acomp.por_item(lojas[pronto]), COLUNAS_CONCLUIDO)
     if andamento is not None:
         _aba_tabela(livro, f, "Aprovações", andamento, [
             (andamento.columns[0].capitalize(), andamento.columns[0], "txt", 28)

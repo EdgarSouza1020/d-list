@@ -65,6 +65,12 @@ def com_variacao(lojas: pd.DataFrame, historico: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
+def item_concluido(lojas: pd.DataFrame) -> pd.Series:
+    """True nas linhas de item já encerrado: bloqueado e sem estoque em TODAS as lojas."""
+    return lojas["situacao"].eq(ENCERRADO).groupby(
+        [lojas["bandeira"], lojas["cod_produto"]]).transform("all")
+
+
 def por_item(lojas: pd.DataFrame) -> pd.DataFrame:
     """Uma linha por item aprovado: em quantas lojas falta bloquear, onde sobra estoque e quanto."""
     chave = ["bandeira", "cod_produto", "produto", "subgrupo", "comprador", "gerente"]
